@@ -1190,3 +1190,14 @@ Every family project publishes to npm; the project's own surfaces did not always
 - **Proof.** A new npm-parity test proves each shipped surface links the published `package.json` name, so a rename or a dropped surface reds instead of shipping a package nobody can find.
 - **Battery + lint:docs green.**
 - **No version bump.**
+
+---
+
+### 2026-11-14 - session: the audit learns to see the whole site
+
+Parity round with freestruct. The audit graded one page at a time; every class it owned was a property of a single baked head, so the failures that only exist BETWEEN pages were invisible. Fixture proof before the fix: three pages sharing one `<title>`, a sitemap `<loc>` pointing at a page that was never baked, and a noindex page listed in the sitemap gave **0 failures**. Both prestruct and freestruct audits called that site clean.
+
+- **The four site-level checks.** Duplicate `<title>` across pages FAILs (Google picks one and suppresses the rest). Duplicate canonical across pages FAILs (one URL gets deindexed). Duplicate description WARNs - snippets are rewritten from page content with no suppression penalty, so failing it would claim a harm that does not exist. Every sitemap `<loc>` must resolve to a page this build baked, or it FAILs; a `<loc>` naming a noindex page WARNs. `og:url` disagreeing with the canonical WARNs.
+- **Two bugs found while proving it.** (1) The 404-contract fixtures wrote only `404.html` while the sitemap listed `/`, so the new loc check flagged a genuine incomplete fixture - fixed by baking a root page. (2) `<loc>` is XML, so a route carrying `&` arrives as `&amp;`; resolving the escaped text looked for a literal `a&amp;b` file. Decoded before touching the disk, matching the existing `urlToDisk` call site.
+- **Receipts.** Seven new fixtures, each proven to bite. `npx vitest run tests/audit.test.js` 36/36; `npm run gate` 403/403; the live 11-page `example/` build audits **0 failures, 0 warnings**.
+- **No version bump.** `npm run sync` carries the engine change to `init/` and `example/` (the byte-for-byte parity test enforces it).
