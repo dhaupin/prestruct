@@ -113,6 +113,31 @@ function urlToDisk(urlValue, { outputDir, config }) {
   return null
 }
 
+/**
+ * Resolve a sitemap <loc> to the page FILE this build baked, or null when the
+ * URL is not site-local. Pretty URLs resolve through the same route model the
+ * link checker owns: directory index first, then the .html sibling. A bare
+ * directory that exists but holds no index is NOT a page - the crawler would
+ * get a 404 (or a directory listing) from a URL we advertised.
+ */
+function sitemapLocToPage(loc, { outputDir, config }) {
+  const base = urlToDisk(loc, { outputDir, config })
+  if (base === null) return null
+  const candidates = [
+    path.join(base, 'index.html'),
+    path.join(base, 'index.htm'),
+    base + '.html',
+    base + '.htm',
+    base,
+  ]
+  for (const c of candidates) {
+    try {
+      if (statSync(c).isFile()) return c
+    } catch (e) { /* not this one */ }
+  }
+  return null
+}
+
 // ---------- the audit ----------
 
 /**
@@ -138,6 +163,15 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
 
   const pages = walkHtml(outputDir)
   let sitemapLocs = 0
+  // Cross-page accumulators. A per-page loop cannot see that two DIFFERENT
+  // files shipped the same <title> or description, which is the duplicate-
+  // content class a site-wide audit exists to catch (Google picks one and
+  // suppresses the rest). Keyed by the normalised text, valued by the page
+  // labels that carried it, so the finding names every offender.
+  const titleOwners = new Map()
+  const descOwners = new Map()
+  const canonicalOwners = new Map()
+  const noindexPages = new Set()
 
   for (const filePath of pages) {
     let rel
@@ -157,20 +191,45 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     const titleMatch = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
     if (!titleMatch || !titleMatch[1].trim()) fail(label, 'missing <title>')
     else {
-      const t = stripTags(titleMatch[1]).length
+      const titleText = stripTags(titleMatch[1]).replace(/\s+/g, ' ').trim()
+      const t = titleText.length
       if (t > 65) warn(label, 'title ' + t + ' chars (> 65, may truncate)')
       if (t < 10) warn(label, 'title ' + t + ' chars (suspiciously short)')
+      if (titleText) {
+        if (!titleOwners.has(titleText)) titleOwners.set(titleText, [])
+        titleOwners.get(titleText).push(label)
+      }
     }
 
     const desc = grabMeta(head, 'name', 'description')
     if (!desc) fail(label, 'missing meta description')
-    else if (desc.length < 70 || desc.length > 165) {
-      warn(label, 'description ' + desc.length + ' chars (outside 70-165, may truncate)')
+    else {
+      const descText = stripTags(desc).replace(/\s+/g, ' ').trim()
+      if (desc.length < 70 || desc.length > 165) {
+        warn(label, 'description ' + desc.length + ' chars (outside 70-165, may truncate)')
+      }
+      if (descText) {
+        if (!descOwners.has(descText)) descOwners.set(descText, [])
+        descOwners.get(descText).push(label)
+      }
     }
 
     const canonical = grabCanonical(head)
     if (!canonical || canonical === '') fail(label, 'missing canonical link')
-    else if (!/^https?:\/\//i.test(canonical)) fail(label, 'canonical not absolute: ' + canonical)
+    else {
+      if (!/^https?:\/\//i.test(canonical)) fail(label, 'canonical not absolute: ' + canonical)
+      const canonKey = canonical.replace(/\/$/, '')
+      if (!canonicalOwners.has(canonKey)) canonicalOwners.set(canonKey, [])
+      canonicalOwners.get(canonKey).push(label)
+      if (/noindex/i.test(grabMeta(head, 'name', 'robots') || '')) noindexPages.add(canonKey)
+      // og:url must agree with the canonical: two different URLs for one
+      // page splits its signals (the social card and the search result
+      // advertise different addresses).
+      const ogUrl = grabMeta(head, 'property', 'og:url')
+      if (ogUrl && ogUrl.replace(/\/$/, '') !== canonKey) {
+        warn(label, 'og:url (' + ogUrl + ') does not match the canonical (' + canonical + ')')
+      }
+    }
 
     // Duplicate tags ride the FAIL class: missing-only injection never adds
     // a tag the page already carries, so any duplicate in a baked head is a
@@ -254,6 +313,30 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     else if (h1Texts.length > 1) warn(label, h1Texts.length + ' <h1> elements (prefer one)')
   }
 
+  // ---------- cross-page duplicates ----------
+  // Duplicate <title> and duplicate canonical are FAIL: the first suppresses
+  // every page but one from the results, the second deindexes a URL outright.
+  // A duplicate description is a WARN - Google rewrites snippets from page
+  // content and applies no suppression penalty, so failing it would claim a
+  // harm that does not exist. Reported once per duplicated value, naming every
+  // page that carried it, so a 200-page site gets one line per collision
+  // rather than N-1 lines of noise.
+  for (const [text, owners] of titleOwners) {
+    if (owners.length > 1) {
+      fail(owners.join(' + '), 'the same <title> ("' + text.slice(0, 60) + '") ships on ' + owners.length + ' pages')
+    }
+  }
+  for (const [text, owners] of descOwners) {
+    if (owners.length > 1) {
+      warn(owners.join(' + '), 'the same meta description ("' + text.slice(0, 60) + '") ships on ' + owners.length + ' pages')
+    }
+  }
+  for (const [url, owners] of canonicalOwners) {
+    if (owners.length > 1) {
+      fail(owners.join(' + '), 'the same canonical (' + url + ') is claimed by ' + owners.length + ' pages - only one can be indexed')
+    }
+  }
+
   // ---------- site-level artifacts ----------
 
   const sitemapPath = path.join(outputDir, 'sitemap.xml')
@@ -264,6 +347,32 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     sitemapLocs = (s.match(/<loc>/g) || []).length
     if (sitemapLocs === 0) fail('sitemap.xml', 'no <loc> entries')
     if (!s.includes('<lastmod>')) warn('sitemap.xml', 'no <lastmod> dates (engine runs always add them; hand-stripped?)')
+
+    // Every advertised URL must be a page this build actually baked. The
+    // sitemap is a promise to the crawler; a <loc> with no file behind it is
+    // a 404 we invited. Resolved through the same urlToDisk the og:image
+    // check uses, so baseurl and absolute-URL handling stay in one place.
+    for (const m of s.matchAll(/<loc>([\s\S]*?)<\/loc>/gi)) {
+      // <loc> is XML, so a literal '&' arrives as '&amp;' (the sitemap
+      // writer escapes it). Resolving the escaped form would look for a file
+      // literally named 'a&amp;b'. Decode before touching the disk.
+      const loc = m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim()
+      if (!loc) continue
+      const page = sitemapLocToPage(loc, { outputDir, config })
+      // A cross-origin or unparseable loc is not ours to verify on disk.
+      if (page === null && urlToDisk(loc, { outputDir, config }) === null) continue
+      const locKey = loc.replace(/\/$/, '')
+      if (page === null) {
+        fail('sitemap.xml', 'lists ' + loc + ' but no page was baked at that path')
+        continue
+      }
+      // Advertising a noindex page is a contradiction: the sitemap says
+      // "index this", the page says "do not". Crawlers resolve it as a
+      // warning against the site and may drop the URL entirely.
+      if (noindexPages.has(locKey)) {
+        warn('sitemap.xml', 'lists ' + loc + ' but that page ships a noindex robots directive')
+      }
+    }
   }
 
   // robots.txt ships only when config.robots is opted in -- the author's own
