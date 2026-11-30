@@ -1201,3 +1201,18 @@ Parity round with freestruct. The audit graded one page at a time; every class i
 - **Two bugs found while proving it.** (1) The 404-contract fixtures wrote only `404.html` while the sitemap listed `/`, so the new loc check flagged a genuine incomplete fixture - fixed by baking a root page. (2) `<loc>` is XML, so a route carrying `&` arrives as `&amp;`; resolving the escaped text looked for a literal `a&amp;b` file. Decoded before touching the disk, matching the existing `urlToDisk` call site.
 - **Receipts.** Seven new fixtures, each proven to bite. `npx vitest run tests/audit.test.js` 36/36; `npm run gate` 403/403; the live 11-page `example/` build audits **0 failures, 0 warnings**.
 - **No version bump.** `npm run sync` carries the engine change to `init/` and `example/` (the byte-for-byte parity test enforces it).
+
+### 2026-11-14 - session: the open-issue vetting pass
+
+Vetted every open prestruct issue and PR against the tree. Receipts over recollection; two of the six were already understood differently than the titles implied.
+
+- **#134 per-route `noindex`** - confirmed, and worse than reported: `noindex` is not merely unread, it is **unvalidated**. `validate-config.js` inspects `path` and `meta` only, so `{ path: "/admin", noindex: true }` passes silently; `prerender.js` mentions `noindex` only in the 404 path. Today's audit work adds *detection* (a noindex page listed in the sitemap now WARNs), not the engine fix. Commented with the suggested shape: reuse the 404 directive constant, filter sitemap + `llms` at one seam, validate the flag.
+- **#139 breadcrumb** - all three defects confirmed at line receipts: slash dropped at `acc += "/" + seg` (366), no route list in the signature (358) so intermediates are invented, and line 513 passes `meta.title` as the leaf. Backward-compatible fix sketched.
+- **#141 JSON-LD identity** - confirmed: `buildDefaultJsonLd` emits `Organization`/`WebSite` with no `@id`, no `logo`, no `author`. Grepping `@id` across `engine/scripts/` returns nothing, so no consumer node can reference the site nodes - the exact fragmentation `@graph` exists to prevent.
+- **#142 AEO robots** - confirmed: the `aeo` branch returns early and writes only named stanzas, so no `User-agent: *` site-wide policy is ever stated. That line exists only in the `robots: true` branch.
+- **#138 `og:type`** - confirmed hardcoded at `inject-brand.js:329`; no route seam. Added that the audit is presence-only (`OG_SET`, `audit.js:36`), so a malformed `article` card passes.
+- **#140 `faqs`** - confirmed: a `KNOWN_CONFIG_KEYS` entry (so it validates and warns nothing) with zero readers. The only hit is the audit warning that *names* it as a structured-data source. Recommends implement-or-retire via `RETIRED_CONFIG_KEYS`.
+- **#137 dependabot** - `CONFLICTING` + failing `test`. The diff reverts the packstruct 1.1.3 cut (back to 1.1.2) and moves crashtest 1.3.0 -> 1.4.0, which the devDep-vs-ledger contract pins against. Commented; the fix is to drop those two entries from the group.
+- **#145 dependabot grouping** - **fixed** (2a618b2). The `github-actions` group carried `patterns: ["*"]` with no `update-types`, so majors rode in with minors, contradicting the file's own header. Added the `minor`/`patch` filter; parsed the file back to confirm.
+
+No code was changed for #134/#138/#139/#140/#141/#142 - they are vetted, not implemented. Commented findings only.
