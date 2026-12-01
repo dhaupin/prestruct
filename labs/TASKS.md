@@ -1326,3 +1326,44 @@ working as designed.
 sync/docs/claims/pins/lint; example build 10/10 pages, 0 audit failures.
 freestruct 198 -> 201, `npm run gate` clean, docs audit clean, packs selftest
 teeth proven.
+
+---
+
+### 2026-11-03 - session: the release question (bump, post, tag?)
+
+Owner asked, after the collision-guard session landed: does a version bump,
+a release post, and a tag follow from these changes? Answered by reading the
+release lane rather than guessing.
+
+- **The lane, measured.** `publish.yml` fires on `v*` tags only; the tag drives
+  publish -> GH release -> verify. `staging` is a fast-forward mirror of `main`
+  (`staging-ff-sync.yml`), so the path is staging -> PR -> main -> tag. npm
+  latest is 1.5.1 (published 2026-11-13) and `v1.5.1` is already tagged and
+  released, so the tag is a **new** version, not a retag.
+- **The gap I created and closed.** The collision-guard commit changed
+  `engine/`, `init/` and `example/` scripts and added **no** changelog row. Two
+  of the five fixes are actionable for a cherry-picker (validate-config now
+  refuses colliding routes and a query-bearing `siteUrl`; prerender joins
+  `siteUrl` differently), so the row is not optional. Added under
+  `[Unreleased]` and committed (`1b31b0a`). Gate green after: 466 tests, docs
+  audit clean, claims scan PASS.
+- **A real drift found while reading.** `docs/guides/changelog.md` claimed "the
+  npm package sits at **1.5.0**" and that 1.5.1 and 1.3.0 were "version bumped;
+  tag not yet cut". All three are false: npm carries 1.5.1, both tags exist,
+  both releases are published. Fixed by dropping the hardcoded number - the
+  sentence now says npm tracks the newest `v*` tag - because a number there
+  drifts at every cut and CI cannot verify it (the test workflow has no
+  `fetch-depth: 0`, so tags are absent). Same reasoning the census already
+  applies to the README status line.
+- **Bump shape (for the owner's call, not taken here).** The collision guard
+  REJECTS two configs that used to build, so this is a behavior change on a
+  published surface, not a silent fix. 1.5.1 -> 1.6.0 is the honest read: new
+  refusal is a feature-level change a consumer must be told about, while the
+  remaining four fixes are patches. Surfaces a bump must move together:
+  `package.json`, `package-lock.json`, `init/package.json`, `init/VERSION`,
+  `example/package.json`, `example/package-lock.json`, the README `Status:` line
+  (pinned by `tests/census.test.mjs`), `docs/discussions/index.md`, a new
+  `docs/discussions/announcing-v1.6.0.md`, and the `publish.yml` tag example.
+- **No bump, no post, no tag in this session.** The tag is the owner gate; the
+  release post must be drafted against what npm actually serves, and nothing
+  new is on npm yet.

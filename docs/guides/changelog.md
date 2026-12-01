@@ -7,13 +7,13 @@ version: 1.0.0
 permalink: /guides/changelog
 ---
 
-Release history for prestruct. Commit history is the detailed source (`git log --oneline`); the npm package sits at **1.5.0** (published from the v1.5.0 tag via the Trusted-Publisher workflow, provenance-attested), and **main carries the next release's pins**.
+Release history for prestruct. Commit history is the detailed source (`git log --oneline`); the npm package tracks the newest `v*` tag (published by the Trusted-Publisher workflow, provenance-attested), and unreleased work sits under `[Unreleased]` until the next version bump.
 
-## 1.5.1 (version bumped; tag not yet cut)
+## 1.5.1 (released from the v1.5.1 tag)
 
 - **The crashtest pack now rides the published tarball (poststruct#79).** `package.json` `files` listed `bin/`, `engine/`, `init/` (plus the `!init` negations) but not `packs/`, so `npm i prestruct` installed a tree with no `node_modules/prestruct/packs/` - the `prestruct-proxy` pack was committed and linted yet undeliverable. `packs/` joins the whitelist; the publish lane's verify job and `tests/release-verify.test.js` pass `--allowed "packs/"`, and `tests/distribution.test.mjs` pins the contract. Cherry-pickers who referenced the checkout path can now point at `node_modules/prestruct/packs`.
 
-## 1.3.0 (version bumped; tag not yet cut)
+## 1.3.0 (released from the v1.3.0 tag)
 
 - **The external audit lane refuses a private host before any socket, and re-checks the host on every redirect hop (#94).** `prestruct audit --external` fetches the URLs a baked tree names, and a baked tree can be attacker-influenced, so the pass was a server-side request forgery primitive: a link to `http://169.254.169.254/...` (cloud metadata), `http://127.0.0.1:<port>/` (a co-located service), or an internal `http://10.0.0.5/` made the run probe a host the tree's author cannot reach directly and report the status in the findings. `engine/scripts/audit.js` now classifies each URL's host **literal** (dotted quad, bare integer, octal, hex, short forms, IPv6, the IPv4-mapped/translated/compatible/NAT64/6to4 carriers, the explicit-root trailing dot, plus `localhost`/`*.local`) and refuses a private/loopback/link-local target before any probe; `headCheck` then follows redirects manually and re-runs the guard on every hop. A refused URL is a WARN finding, never a silent skip.
 - **Docs lane consolidation.** `.github/workflows/docs.yml` is now a thin caller of the family's one reusable docs lane in `dhaupin/freestruct`; the freestruct link check is back on (the lane pins freestruct 1.2.0, whose checker is `basePath`-aware).
