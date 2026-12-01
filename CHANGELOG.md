@@ -143,6 +143,20 @@ fixture now gives 2 fail. prestruct runs vitest rather than node:test, so this g
 
 The package was on npm but the docs footer and nav never linked it. Both now carry the npm link (the footer line mirrors eyestruct/freestruct; the nav gains npm + GitHub under Project). A new `tests/npm-parity.test.mjs` proves the docs and landing surfaces link the published `package.json` name, so a rename or a dropped surface reds instead of shipping a package nobody can find. No version bump.
 
+### 2026-11-03 - the collision guard, the base-url seam, and three hardening fixes
+
+Five classes where the engine did the wrong thing silently. Each was reproduced through the real CLI before it was fixed, and each fix carries a test that fails without it.
+
+**Cherry-pickers must act on two of these.** `init/scripts/validate-config.js` now REFUSES two configs that used to build: two routes that resolve to one file (`/blog` and `/blog/`, `//a` and `/a`, an NFC/NFD pair), and a `siteUrl` carrying a query or fragment. `init/scripts/prerender.js` changes how `siteUrl` is joined, so a host whose `siteUrl` ends in a subdirectory keeps its prefix while one carrying `?` or `#` stops corrupting every canonical. Re-run `npm run validate` and `npm run build` after updating.
+
+- **Two routes could silently overwrite one page.** Routes were compared as raw strings, so `/blog` and `/blog/` are different strings that `path.join` writes to one file, and the second page won. The same held for `//a` vs `/a` and for an NFC/NFD pair. These collide on every platform, so they are errors, keyed on a disk identity rather than the string. The case-only class (`/Blog` vs `/blog`) is legal on Linux and fatal on macOS/Windows, so it warns: failing it would reject a config that builds correctly for the machine it was written on.
+- **A `siteUrl` carrying a query or fragment corrupted every canonical.** `https://e.test/?x=1` joined with `/about` is the home page with a junk query, not `/about`, so every route on such a site claimed the same canonical. `baseUrlOf()` drops the query and fragment and keeps the path, so a subdirectory install (`https://e.test/sub/`) still resolves under its prefix. `validateConfig` now rejects the shape outright rather than silently repairing it.
+- **A malformed cache file crashed with a message naming neither the cache nor the file.** `readCache` returned any parsed JSON, so a cache holding an array or a string moved the crash downstream to `Object.keys()`. It now refuses the shape where it is read.
+- **`llms.txt` interpolated titles as inline markdown.** A page title of `[Docs](https://evil.test)` shipped a live off-site link into a file meant to describe this site. `mdInline()` escapes only the characters that can forge structure.
+- **The SSRF guard was literal-only.** `localhost.localdomain` and `ip6-localhost` opened sockets. Both are loopback aliases and are now refused, and `headCheck()` guards hop 0 as well as every redirect hop.
+
+Battery 438 -> 466 across 24 files; `npm run gate` clean; the example builds 10/10 pages.
+
 ## [1.5.1] - 2026-11-13
 
 ### 2026-11-13 - the pack rides the published tarball (poststruct#79)
