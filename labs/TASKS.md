@@ -1231,3 +1231,25 @@ The backlog was five open dependabot PRs across two repos, every one still aimed
 - **Lane restored.** `main` is a clean ancestor of `staging` in both repos (0 main-only commits), so promotion is a fast-forward.
 - **Gap noted, not fixed.** `check-action-pins.cjs` validates SHA *shape* only. A well-formed but nonexistent 40-hex ref passes it, so the bump check needed the upstream existence call by hand. Worth a fixture if the family wants that leg mechanical.
 - **Battery.** prestruct 413/413. freestruct 225/225 across its five `node --test` suites; both pin guards PASS.
+
+---
+
+### 2026-11-03 - session: the seven seams, implemented (prestruct drained to 0 open)
+
+The 2026-11-14 vetting pass confirmed all six SEO issues were real and changed no code. This session implemented them, plus #135, and closed all seven with receipts.
+
+- **#134 `noindex`.** Writes the 404's directive; drops the route from `sitemap.xml` and `llms.txt` at one seam (`indexableRoutes`). Folded into `cacheSignature` - without that, a route flipped to noindex would keep serving a cached head that still said indexable.
+- **#140 `meta.faqs`.** Config-level `faqs` retired from `KNOWN_CONFIG_KEYS`, which is what makes it warn. Half-written entries drop: a `Question` with no `acceptedAnswer` is invalid schema, and shipping invalid schema is worse than shipping none.
+- **#142 AEO catch-all.** `User-agent: *` / `Allow: /` closes the file. Behavior-neutral by construction - that is what an unlisted crawler already got - so it is a documentation fix, not a policy change. `aeo.extra` for host rules.
+- **#141 identity nodes.** Stable `@id`s plus a `Person` node and `org.logo`/`sameAs`. Added `org` to `KNOWN_CONFIG_KEYS` in the same commit, or the new key would have warned as a typo on the first use.
+- **#139 breadcrumb.** Three defects, one trail: kept the served slash, skipped segments that are not routes, used `meta.crumbName` instead of `meta.title`.
+- **#138 `ogType`.** Per-route override + an audit warning when Article-family schema meets a `website` head.
+- **#135 vite 9.** Took option 1, but implemented so the port is not a future discovery: `resolveSsrLoader` keys on `ssrLoadModule` being GONE, not on its replacement existing. Vite 6-8 all export `createServerModuleRunner`, so a naive presence probe would have moved the whole supported matrix onto an API Vite still labels `@experimental`. Five pins in `tests/prerender-seam.test.js`, including that one.
+
+**Two things found while proving it, not while reading it.** The audit's `max-image-preview` warning fired once per page - ten identical rows that buried the finding that differed. Now one row per site, capped, naming the affected pages. And `robots.txt` stacked two blank lines before `Sitemap:` because the group loop and the sitemap block each ended with a separator.
+
+**Receipts, not claims.** Unit tests prove the functions; a real `example/` build proves the pipeline. Marked `/terms` noindex and `ogType: article` in a throwaway config edit: baked meta confirmed, sitemap 10 -> 9 `<loc>`, `llms.txt` entry gone, then restored the config. Added a nested `/guides/getting-started` where `/guides` is not a route: the trail was `prestruct -> Getting started`, no crumb to a page the build never wrote. `/what` baked a 5-question FAQPage.
+
+**Battery.** 438/438 (was 413), `npm run gate` clean across sync/docs/claims/pins/lint, `npm run e2e` all pass, example build 10/10 pages and 0 audit failures. Pushed to `staging` at `10edb3a`.
+
+**freestruct: nothing to port.** It has 0 open issues and already carries these seams in its own shape - per-page HTML-comment overrides (`PERPAGE_KEYS` includes `ogType`) and a `noindexExtrasGate` that skips breadcrumb/article/feed/verification on noindex pages, which is the same exclusion class prestruct just added. Different engine (`engine/seo.js`, no `prerender.js`), so the prestruct patch does not transplant. Its gate is green at 198 tests.
