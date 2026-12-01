@@ -8,6 +8,54 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+### Seven SEO seams the engine documented but did not implement
+
+Each of these was reachable from config, described in the docs, or named in an
+audit message, and did none of what it said. They are fixed together because
+they share one failure shape: a green build that quietly ships the wrong head.
+
+- **`routes[].noindex` (#134).** A route can now stay out of search. The flag
+  writes the same robots directive the 404 carries and removes the route from
+  `sitemap.xml` and `llms.txt`, because a page told not to be indexed should not
+  be advertised by the two files whose job is to advertise routes. A route that
+  is not noindexed keeps whatever robots tag the shell ships. Cherry-pickers:
+  none, the flag is new and opt-in.
+- **`route.meta.faqs` (#140).** A `[{ q, a }]` list becomes a FAQPage node on
+  that route. The config-level `faqs` key is retired: it had no reader, so a
+  host that set it shipped no FAQPage at all, and a site-wide FAQPage claims
+  every page asks the same questions. Setting it now warns with the replacement
+  seam. Cherry-pickers: move `faqs` from the config root to the route's `meta`.
+- **The AEO robots preset states a site-wide policy (#142).** `robots: { aeo }`
+  wrote eleven named groups and no catch-all, which reads as though every
+  unlisted crawler had been considered and excluded. It now ends with
+  `User-agent: *` / `Allow: /` - what an unlisted crawler already got, so no
+  bot's behavior changes - and `aeo.extra` appends host rules after the preset.
+- **JSON-LD identity nodes carry ids, logo, sameAs, and an author (#141).** The
+  defaults block emitted an Organization and a WebSite with no `@id`, so a
+  route's own nodes could not reference them across the separate script blocks,
+  and `author` never became an entity. Both nodes now carry stable ids, a
+  `Person` node is emitted for the author, and the new `org: { logo, sameAs }`
+  config key fills the two fields the Organization rich result wants.
+- **The auto BreadcrumbList names pages that exist (#139).** Three defects in
+  one trail: it rebuilt each crumb from bare segments, dropping the trailing
+  slash a directory-served host answers on, so every crumb 308'd to the URL it
+  had just named; it assumed every segment was a page, so `/chapters/keystones/`
+  got a crumb to a `/chapters` the build never wrote; and its tail used
+  `meta.title`, which carries the wordmark. It now keeps the served slash, skips
+  segments that are not in the route set, and uses `meta.crumbName` (falling
+  back to the humanized segment).
+- **`route.meta.ogType` (#138).** `og:type` was hardcoded to `website`, so an
+  article unfurled as the root of a site. A route can now override it, and the
+  audit warns when a page ships Article/BlogPosting schema while the head says
+  `website`.
+- **The SSR loading verb is ready for vite 9 (#135).** `ssrLoadModule` is on
+  vite's planned-deprecation path; its replacement is `@experimental` in vite 8
+  and absent in vite 5. `resolveSsrLoader` keeps vite 5-8 on the stable verb and
+  switches to the ModuleRunner only once vite removes `ssrLoadModule`, so
+  nothing moves today and the ceiling move is not a discovery. The build log
+  names the path in use.
+
+
 ### The audit could not see a site-wide duplicate, and it advertised 404s
 
 The audit graded one page at a time. Every class it owned was a property of a

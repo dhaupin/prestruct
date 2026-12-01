@@ -134,6 +134,10 @@ export function cacheSignature(route, siteUrl, shell, extras = null) {
     siteUrl,
     meta: route.meta ?? null,
     ogImage: route.ogImage ?? null,
+    // #134: `noindex` renders the robots meta and removes the route from the
+    // sitemap/llms set, so flipping it must invalidate the cached HTML.
+    // Without this the flag would ride a valid-cache hit and never ship.
+    noindex: route.noindex ?? null,
     shell,
     // Config-gated head additions (the 2026-10 ride-along set): a host that
     // flips feed / hreflang / verification / searchUrl on between builds
@@ -177,9 +181,13 @@ export function cacheEntryValid(entry, route, siteUrl, shell, extras = null) {
  *
  * @param {object} cfg - ssr.config.js export
  * @param {?object} ogImageGeneration - resolved block from resolveOgImageGeneration
+ * @param {?Array<string>} pagePaths - every real page path, sorted; the
+ *   breadcrumb trail (#139) uses it to skip segments that are not pages.
+ *   Sorted because the value rides the cache signature, and an unstable
+ *   order would invalidate every route on every build.
  * @returns {object} extras fed to cacheSignature + injectMeta
  */
-export function buildHeadExtras(cfg, ogImageGeneration) {
+export function buildHeadExtras(cfg, ogImageGeneration, pagePaths = null) {
   return {
     feed: cfg.feed ?? null,
     alternates: cfg.alternates ?? null,
@@ -190,6 +198,7 @@ export function buildHeadExtras(cfg, ogImageGeneration) {
     // inputs, so both ride the signature (flipping the flag on must re-render).
     breadcrumb: cfg.breadcrumb ?? null,
     siteName: cfg.siteName ?? null,
+    pagePaths: Array.isArray(pagePaths) ? [...pagePaths].sort() : null,
     // Enabling/retargeting per-route OG generation rewrites every route's
     // og:image/twitter:image to the generated PNG -- a rendered input.
     ogImageGeneration: ogImageGeneration
@@ -328,7 +337,10 @@ export function generateLlms(routes, config, distDir) {
   if (tagline) lines.push('', '> ' + oneline(tagline))
   lines.push('', '## Docs', '')
   let count = 0
-  for (const r of (routes || [])) {
+  // #134: llms.txt advertises routes the same way sitemap.xml does, so a
+  // noindexed route is excluded from both or the two files disagree about
+  // which pages exist.
+  for (const r of indexableRoutes(routes)) {
     if (!r || typeof r.path !== 'string') continue
     const title = oneline((r.meta && r.meta.title) || r.path)
     const desc = (r.meta && r.meta.description) ? ': ' + oneline(r.meta.description) : ''
@@ -341,35 +353,77 @@ export function generateLlms(routes, config, distDir) {
 }
 
 /**
+ * Humanise one path segment for a crumb label: "getting-started" ->
+ * "Getting started". Only the first letter is capitalised, matching the
+ * shipped trail shape.
+ *
+ * @param {string} seg - one raw path segment
+ * @returns {string} the label
+ */
+function humanizeSegment(seg) {
+  return String(seg).replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())
+}
+
+/**
  * Build a schema.org BreadcrumbList node from a route path (the engine-level
  * counterpart to freestruct's `breadcrumb: true`). injectMeta owns the route
  * path, so unlike buildJsonLd() -- which is called site-wide with no route
- * argument -- the engine can derive the trail here. Segments map to
- * humanized names ("getting-started" -> "Getting started"); the site root
- * leads and the page's own title (when known) is the tail. The home route
- * (no segments) returns null: a one-item trail is not a breadcrumb.
+ * argument -- the engine can derive the trail here. The site root leads and
+ * the page's own crumb name (when known) is the tail. The home route (no
+ * segments) returns null: a one-item trail is not a breadcrumb.
+ *
+ * Three defects this signature closes (#139):
+ *
+ *   1. The served form of a path carries its trailing slash. Rebuilding the
+ *      trail from bare segments dropped it, so on a host that serves
+ *      directory routes with the slash (Cloudflare Pages, and every site in
+ *      this family) each crumb 308'd to the URL it had just named. The slash
+ *      is preserved here whenever the route path carries one.
+ *   2. A segment is not necessarily a page. `/chapters/keystones/` used to
+ *      get a crumb to `/chapters`, which the host may not serve at all. The
+ *      caller holds the merged route list, so it passes the set of real page
+ *      paths and a non-page segment is skipped rather than linked.
+ *   3. The leaf used `meta.title` (the document title, wordmark and all)
+ *      where the trail wants the page's own name. `meta.crumbName` is that
+ *      seam; absent it, the humanised last segment is the honest fallback.
  *
  * @param {string} routePath - the route path, e.g. '/guides/getting-started'
  * @param {string} [siteUrl] - site origin (trailing slash tolerated)
  * @param {string} [siteName] - the root ListItem name (falls back to the origin)
- * @param {string} [leafTitle] - the page's own title for the tail item
+ * @param {string} [leafName] - the page's own crumb name for the tail item
+ * @param {?Set<string>} [pagePaths] - every real page path; a segment that
+ *   builds a path outside this set is skipped. null/omitted keeps the old
+ *   "assume every segment is a page" behaviour.
  * @returns {object|null} a BreadcrumbList node, or null when not applicable
  */
-export function breadcrumbJsonLd(routePath, siteUrl, siteName, leafTitle) {
-  const segs = String(routePath || '').split('/').filter(Boolean)
+export function breadcrumbJsonLd(routePath, siteUrl, siteName, leafName, pagePaths = null) {
+  const raw = String(routePath || '')
+  const trailingSlash = raw.length > 1 && raw.endsWith('/')
+  const segs = raw.split('/').filter(Boolean)
   if (segs.length === 0) return null
   const origin = (siteUrl || '').replace(/\/$/, '')
   const rootUrl = origin || '/'
+  // A directory-served host answers /a/ and 308s /a, so the page set must
+  // match either form when deciding whether an intermediate is real.
+  const known = pagePaths instanceof Set ? pagePaths : null
+  const isPage = (p) => {
+    if (!known) return true
+    return known.has(p) || known.has(p + '/') || known.has(p.replace(/\/$/, ''))
+  }
   const items = [{ '@type': 'ListItem', position: 1, name: siteName || origin || 'Home', item: rootUrl }]
   let acc = ''
   segs.forEach((seg, i) => {
     acc += '/' + seg
     const isLeaf = i === segs.length - 1
+    // An intermediate segment the host does not serve is not a page: linking
+    // it would ship a crumb to a 404, which is worse than a shorter trail.
+    if (!isLeaf && !isPage(acc)) return
+    const itemPath = (isLeaf && trailingSlash) ? acc + '/' : acc
     items.push({
       '@type': 'ListItem',
-      position: i + 2,
-      name: (isLeaf && leafTitle) ? leafTitle : seg.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()),
-      item: origin ? origin + acc : acc,
+      position: items.length + 1,
+      name: (isLeaf && leafName) ? leafName : humanizeSegment(seg),
+      item: origin ? origin + itemPath : itemPath,
     })
   })
   return { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items }
@@ -410,6 +464,17 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
   }
   html = html.replace(/(<meta\s+property="og:url"\s+content=")[^"\r\n]*(")/,          `$1${url}$2`)
   html = html.replace(/(<link\s+rel="canonical"\s+href=")[^"\r\n]*(")/,               `$1${url}$2`)
+  // Per-route og:type (#138): inject-brand hardcodes `website`, which is right
+  // for a landing page and wrong for a page that is one record -- an article
+  // unfurling as the root of a site. `meta.ogType` is the per-route override,
+  // sitting next to ogImage where the other head overrides live. Only the
+  // `og:` property is touched: `article` also wants `article:published_time`,
+  // but inventing those companions is the host's call (route.jsonLd/meta), and
+  // a half-populated article block is worse than a bare type.
+  if (meta && typeof meta.ogType === 'string' && meta.ogType) {
+    const ogType = escapeReplacement(escapeHtml(meta.ogType))
+    html = html.replace(/(<meta\s+property="og:type"\s+content=")[^"\r\n]*(")/, `$1${ogType}$2`)
+  }
   if (ogImage) {
     html = html.replace(/(<meta\s+property="og:image"\s+content=")[^"\r\n]*(")/,      `$1${ogImage}$2`)
     html = html.replace(/(<meta\s+name="twitter:image"\s+content=")[^"\r\n]*(")/,     `$1${ogImage}$2`)
@@ -501,6 +566,31 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
   } else if (routeJsonLd && typeof routeJsonLd === 'object') {
     routeNodes.push(routeJsonLd)
   }
+  // Per-route FAQPage (#140): `meta.faqs` is `[{ q, a }]` and becomes the
+  // FAQPage node Google wants on the page that asks the questions. Scope is
+  // deliberately per-route, not config-wide: a site-wide FAQPage claims every
+  // page asks the same questions, which is why the config-level `faqs` key is
+  // retired rather than implemented (see validate-config.js). An entry missing
+  // either half is dropped -- a Question with no acceptedAnswer is invalid
+  // schema, and shipping it is worse than shipping nothing.
+  const faqs = meta && meta.faqs
+  if (Array.isArray(faqs)) {
+    const questions = []
+    for (const f of faqs) {
+      if (!f || typeof f !== 'object') continue
+      const q = typeof f.q === 'string' ? f.q.trim() : ''
+      const a = typeof f.a === 'string' ? f.a.trim() : ''
+      if (!q || !a) continue
+      questions.push({
+        '@type': 'Question',
+        name: q,
+        acceptedAnswer: { '@type': 'Answer', text: a },
+      })
+    }
+    if (questions.length > 0) {
+      routeNodes.push({ '@type': 'FAQPage', mainEntity: questions })
+    }
+  }
   // Auto BreadcrumbList (config.breadcrumb, the engine-level counterpart to
   // freestruct's): built from the route path injectMeta already owns. Gated
   // on config, opt-in, and skipped on a page that already ships a
@@ -510,7 +600,13 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
   const crumbEnabled = extras && extras.breadcrumb === true
   if (crumbEnabled) {
     const alreadyHasCrumbs = routeNodes.some((n) => n && n['@type'] === 'BreadcrumbList')
-    const crumb = alreadyHasCrumbs ? null : breadcrumbJsonLd(routePath, siteUrl, extras.siteName, meta && meta.title)
+    // #139: the trail must name the pages the build actually serves. `pagePaths`
+    // rides buildHeadExtras as a sorted array (it has to survive the cache
+    // signature's JSON round-trip), so it is rehydrated to a Set here. The leaf
+    // name is `meta.crumbName`, never `meta.title` -- the document title carries
+    // the wordmark, which is wrong for a trail.
+    const pagePaths = Array.isArray(extras.pagePaths) ? new Set(extras.pagePaths) : null
+    const crumb = alreadyHasCrumbs ? null : breadcrumbJsonLd(routePath, siteUrl, extras.siteName, meta && meta.crumbName, pagePaths)
     if (crumb) routeNodes.push(crumb)
   }
   if (routeNodes.length > 0) {
@@ -524,6 +620,22 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
       + '</script>'
     headAdd('<!-- JSON-LD (route) -->')
     headAdd(script)
+  }
+
+  // Per-route noindex (#134): a gated/operator route must be able to stay out
+  // of search without a postBuild hook rewriting the baked HTML. The directive
+  // is the same one the generated 404 ships, so a noindexed route and the 404
+  // agree. `meta.noindex` is read as well as the route-level flag because
+  // injectMeta only ever receives `meta` -- prerender folds `route.noindex`
+  // into it (see the render loop) so both spellings work.
+  //
+  // The author's own robots tag is stripped first: two robots metas are
+  // undefined behaviour, and a shell-level `index,follow` would contradict the
+  // route's noindex. A route that is NOT noindexed is left untouched, so an
+  // author-written robots tag survives exactly as before.
+  if (meta && meta.noindex === true) {
+    html = html.replace(/\n?\s*<meta\s+name="robots"\s+content="[^"\r\n]*"\s*\/?>/g, '')
+    headAdd('<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />')
   }
 
   if (tail) {
@@ -626,10 +738,17 @@ export function generateRobots(config) {
 
   // { aeo: true | {} } -> search bots allowed, training crawls blocked by
   // default. { aeo: { aiBots: 'allow' } } flips training to Allow. Under aeo
-  // the preset owns the whole file: an accompanying `body` is NOT emitted
-  // (the preset branch returns before the custom-body path below).
+  // the preset owns the group list; `extra` appends host rules after it (#142)
+  // so a host that wants the preset PLUS one `Disallow: /drafts/` no longer
+  // has to abandon the preset and hand-write every group.
   const aeo       = !cfgBool && cfg && cfg.aeo
   const aeoCli    = aeo ? (aeo.aiBots === 'allow' ? 'allow' : 'block') : null
+  // Host rules appended verbatim after the preset groups. Strings only: an
+  // object would have to be re-serialized and could inject a second Sitemap:
+  // line or a group the preset already owns.
+  const extraRules = (aeo && Array.isArray(aeo.extra))
+    ? aeo.extra.filter(l => typeof l === 'string' && l.trim() !== '').map(l => l.trimEnd())
+    : []
 
   if (cfgBool || aeo) {
     const lines = []
@@ -639,8 +758,18 @@ export function generateRobots(config) {
       for (const bot of AEO_SEARCH_BOTS) lines.push(`User-agent: ${bot}`, 'Allow: /', '')
       const verdict = aeoCli === 'allow' ? 'Allow: /' : 'Disallow: /'
       for (const bot of AEO_TRAINING_BOTS) lines.push(`User-agent: ${bot}`, verdict, '')
+      // #142: without a catch-all the file lists eleven bots and never states
+      // the site-wide policy, so a reader (or an auditor) sees a file that
+      // implies everything unlisted was considered and excluded. `Allow: /`
+      // is what an unlisted crawler already gets by default, so this changes
+      // no bot's behaviour - it makes the file say what it means.
+      lines.push('User-agent: *', 'Allow: /', '')
+      if (extraRules.length) lines.push(...extraRules, '')
     }
-    return lines.concat(sitemapLine).join('\n').replace(/\n+$/, '\n')
+    // Collapse runs of blank lines: the group loop and the sitemap block each
+    // end with a separator, which used to stack into two blank lines before
+    // Sitemap:. Harmless to a crawler, but the file is human-read.
+    return lines.concat(sitemapLine).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n+$/, '\n')
   }
 
   // Custom body; sitemap pointer appended unless { sitemap: false }
@@ -691,6 +820,25 @@ export function assertXmlSafe(value, field) {
 }
 
 /**
+ * The routes a search-facing artifact (sitemap.xml, llms.txt) may name: every
+ * merged route except the ones marked `noindex` (#134). A gated/operator route
+ * that is told to stay out of search must not be advertised by the two files
+ * whose whole job is to advertise routes -- a sitemap entry for a noindexed
+ * page is a contradiction a crawler resolves against the page anyway, and it
+ * costs crawl budget to discover a page it is then told to drop.
+ *
+ * The flag is honoured in both spellings (`route.noindex` and
+ * `route.meta.noindex`) so a host that wrote it in either place is not
+ * silently ignored.
+ *
+ * @param {Array<{path: string, noindex?: boolean, meta?: {noindex?: boolean}}>} routes
+ * @returns {Array<object>} routes eligible for sitemap/llms inclusion
+ */
+export function indexableRoutes(routes) {
+  return (routes || []).filter(r => r && r.noindex !== true && r.meta?.noindex !== true)
+}
+
+/**
  * Build sitemap.xml from the merged route list, XML-escaped, no trailing
  * slash on the home URL.
  *
@@ -703,7 +851,10 @@ export function assertXmlSafe(value, field) {
  */
 export function generateSitemap(routes, siteUrl, routeMtimes = new Map()) {
   const base = (siteUrl || '').replace(/\/$/, '') // #53: never join onto a doubled slash
-  const urls = routes.map(r => {
+  // #134: a noindexed route is not advertised. Filtering here (rather than at
+  // every call site) means the CLI, the battery and a library caller all get
+  // the same file.
+  const urls = indexableRoutes(routes).map(r => {
     // Honest lastmod (freestruct xmllike adoption): a universal build stamp
     // moves every <lastmod> on every build, so freshness signals churn even
     // when one page of a 300-page site changed. Each route carries its dist
@@ -1019,6 +1170,47 @@ export async function loadStaticRouter(importer = (m) => import(m)) {
 }
 
 /**
+ * Pick the module-loading verb for the SSR pass (prestruct#135).
+ *
+ * `server.ssrLoadModule` is on Vite's planned-deprecation path; the
+ * replacement is a ModuleRunner (`createServerModuleRunner(server.environments.ssr)`
+ * then `runner.import(url)`). The replacement is @experimental in vite 8 and
+ * absent in vite 5, while the deprecation is only PLANNED -- so neither a
+ * straight swap nor a "use it if it exists" probe is right:
+ *
+ *   - swapping drops vite 5 and puts every supported version on an API Vite
+ *     still labels experimental;
+ *   - probing for `createServerModuleRunner` would move vite 6-8 (which all
+ *     have it) onto the experimental path today, for no benefit.
+ *
+ * So the choice keys on `ssrLoadModule` actually being GONE, which is the
+ * event the deprecation predicts. On vite 5-8 the engine runs the exact code
+ * it always ran; the first vite that removes the verb (9, per the upstream
+ * breaking-changes index) takes the runner path automatically. Both loads of
+ * the pass -- the app tree and the #68 StaticRouter re-load -- go through the
+ * same verb, because mixing them is exactly the two-instance split #68 fixed.
+ *
+ * @param {object} server - the vite dev server from createServer()
+ * @param {?Function} createServerModuleRunner - vite's factory, when exported
+ * @returns {{load: (url: string) => Promise<any>, kind: 'ssrLoadModule'|'moduleRunner'}}
+ *   `load` resolves a module URL through one registry; `kind` names the path
+ *   (reported once so a vite bump is visible in build logs, not a mystery)
+ */
+export function resolveSsrLoader(server, createServerModuleRunner) {
+  if (typeof server?.ssrLoadModule === 'function') {
+    return { kind: 'ssrLoadModule', load: (url) => server.ssrLoadModule(url) }
+  }
+  if (typeof createServerModuleRunner === 'function') {
+    const runner = createServerModuleRunner(server.environments.ssr)
+    return { kind: 'moduleRunner', load: (url) => runner.import(url) }
+  }
+  // Neither verb: a vite old enough to predate ssrLoadModule is not a version
+  // this engine supports, and a vite new enough to drop it should have shipped
+  // the runner. Fail loudly instead of rendering zero pages in silence.
+  throw new Error('vite exposes neither server.ssrLoadModule nor createServerModuleRunner -- unsupported vite version')
+}
+
+/**
  * Run the full build-time prerender: ssrLoadModule the host's AppLayout,
  * render each route through StaticRouter, stamp route meta, and write
  * dist/<route>/index.html, 404.html, sitemap.xml, robots.txt, and the
@@ -1055,7 +1247,7 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
     return
   }
 
-  const { createServer }   = await import('vite')
+  const { createServer, createServerModuleRunner } = await import('vite')
   const { renderToString } = await import('react-dom/server')
   const React              = (await import('react')).default
 
@@ -1085,8 +1277,14 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
     },
   })
 
+  // #135: one verb for the whole pass. `resolveSsrLoader` prefers the stable
+  // ssrLoadModule (vite 5-8) and only falls to the ModuleRunner once vite
+  // removes it. Announced once so a vite bump shows up in the build log.
+  const ssrLoader = resolveSsrLoader(vite, createServerModuleRunner)
+  console.log(`[prerender] ssr module loading: ${ssrLoader.kind}`)
+
   try {
-    const { default: AppLayout } = await vite.ssrLoadModule(appLayoutPath)
+    const { default: AppLayout } = await ssrLoader.load(appLayoutPath)
 
     // The seam (prestruct#68): a host that sets `ssr.noExternal` (the old
     // consumer-shim requirement) makes Vite INLINE react-router instead of
@@ -1098,7 +1296,7 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
     // registry so the wrapper and the tree share one instance. The plain
     // import stays as the fallback when the registry cannot serve it.
     try {
-      const registryStaticRouter = await loadStaticRouter((m) => vite.ssrLoadModule(m))
+      const registryStaticRouter = await loadStaticRouter((m) => ssrLoader.load(m))
       if (registryStaticRouter) StaticRouter = registryStaticRouter
     } catch (err) {
       console.warn(`[prerender] registry StaticRouter unavailable (${err.message}) -- using the module-scope import`)
@@ -1129,7 +1327,7 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
     // between builds used to ride a valid-cache hit and never reach the
     // shipped head). Route-level alternates/jsonLd are already covered
     // via route.meta in the base signature.
-    const headExtras = buildHeadExtras(cfg, ogImageGeneration)
+    const headExtras = buildHeadExtras(cfg, ogImageGeneration, ROUTES.map(r => r.path))
     const routeOgOverrides = new Map()
     if (ogImageGeneration) {
       // Slug collision guard: imageSlug flattens '/' to '-', so '/blog/post-1'
@@ -1193,7 +1391,14 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
         let html = replaceRootDiv(shell, appHtml)
         // Per-route branded og:image when generated (#43); global otherwise.
         const routeOg = routeOgOverrides.get(route.path) || cfg.ogImage
-        html = injectMeta(html, route.meta || {}, route.path, siteUrl, routeOg, headExtras)
+        // #134: `noindex` is a route-level flag, but injectMeta only receives
+        // `meta`. Folding it in here keeps the public API where the issue put
+        // it (`routes[].noindex`) while the injection seam stays one argument.
+        // The spread also keeps `meta` from being mutated for the next route.
+        const routeMeta = (route.noindex === true || route.meta?.noindex === true)
+          ? { ...(route.meta || {}), noindex: true }
+          : (route.meta || {})
+        html = injectMeta(html, routeMeta, route.path, siteUrl, routeOg, headExtras)
 
         // Save to cache with a signature over exactly these rendered inputs
         cache[route.path] = { html, time: Date.now(), sig: cacheSignature(route, siteUrl, shell, headExtras) }

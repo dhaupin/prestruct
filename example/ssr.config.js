@@ -23,29 +23,6 @@ export default {
   // dist/robots.txt itself -- there is no public/robots.txt to drift from it.
   robots: { aeo: true },
 
-  faqs: [
-    {
-      q: 'How do I add this to my existing Vite + React app?',
-      a: 'Run npx prestruct init (or copy the scripts out of the repo if you want the dep-free route). Then edit ssr.config.js with your routes and run prestruct build. That is it.',
-    },
-    {
-      q: 'Does it work with any hosting?',
-      a: 'Cloudflare Pages is the first-class host - the build ships headers, redirects, and immutable asset caching for it. Any static host works too: dist/ is a plain folder of static HTML files.',
-    },
-    {
-      q: 'How do I add a new route?',
-      a: 'Add it to the routes array in ssr.config.js. Prerender picks it up on next build. No code changes needed.',
-    },
-    {
-      q: 'What about dynamic content (cart, user state)?',
-      a: 'Use pre-island elements. They mount client-only React after hydration. Crawlers see fallback content.',
-    },
-    {
-      q: 'Why not use edge SSR instead?',
-      a: 'Prestruct is static HTML - faster, cheaper, simpler. No edge runtime needed. Build once, deploy everywhere. Good for SEO. Edge SSR is for dynamic per-request content.',
-    },
-  ],
-
   routes: [
     {
       path:       '/',
@@ -71,7 +48,32 @@ export default {
       changefreq: 'monthly',
       meta: {
         title:       'What | Prestruct',
+        crumbName:   'What it does',
         description: 'Two Node scripts after vite build: inject-brand stamps the shell, prerender writes each route to its own HTML with per-route head tags, plus 404 and sitemap.',
+        // #140: FAQs are per-route now (a site-wide FAQPage claims every page
+        // asks the same questions). This node ships only on /what.
+        faqs: [
+          {
+            q: 'How do I add this to my existing Vite + React app?',
+            a: 'Run npx prestruct init (or copy the scripts out of the repo if you want the dep-free route). Then edit ssr.config.js with your routes and run prestruct build. That is it.',
+          },
+          {
+            q: 'Does it work with any hosting?',
+            a: 'Cloudflare Pages is the first-class host - the build ships headers, redirects, and immutable asset caching for it. Any static host works too: dist/ is a plain folder of static HTML files.',
+          },
+          {
+            q: 'How do I add a new route?',
+            a: 'Add it to the routes array in ssr.config.js. Prerender picks it up on next build. No code changes needed.',
+          },
+          {
+            q: 'What about dynamic content (cart, user state)?',
+            a: 'Use pre-island elements. They mount client-only React after hydration. Crawlers see fallback content.',
+          },
+          {
+            q: 'Why not use edge SSR instead?',
+            a: 'Prestruct is static HTML - faster, cheaper, simpler. No edge runtime needed. Build once, deploy everywhere. Good for SEO. Edge SSR is for dynamic per-request content.',
+          },
+        ],
       },
     },
     {

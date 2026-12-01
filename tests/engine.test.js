@@ -195,10 +195,22 @@ describe('validateConfig', () => {
       siteName: 'S', author: 'A', tagline: 'T', ogImage: 'o.png', keywords: 'k',
       appLayoutPath: '/src/AppLayout.jsx',
       routes: [{ path: '/' }], notFound: {}, robots: { aeo: true }, proxy: { url: 'https://p' },
-      faqs: [], deployId: true, deployIdFooter: false, buildJsonLd: () => [],
+      deployId: true, deployIdFooter: false, buildJsonLd: () => [],
       fetchRoutes: async () => [], platform: 'cloudflare',
+      // #141: the org block is a real key now (logo/sameAs).
+      org: { logo: 'https://example.com/logo.png', sameAs: ['https://github.com/x'] },
     }
     expect(configKeyWarnings(known)).toEqual([])
+  })
+
+  it('retired keys warn with the replacement seam (#140)', () => {
+    // `faqs` never had a reader, so a host that set it shipped no FAQPage and
+    // was pointed at the key it had just used. It is retired rather than
+    // implemented: a site-wide FAQPage claims every page asks the questions.
+    const warnings = configKeyWarnings({ faqs: [{ q: 'q', a: 'a' }] })
+    expect(warnings.length).toBe(1)
+    expect(warnings[0]).toContain('faqs')
+    expect(warnings[0]).toContain('route.meta.faqs')
   })
 
   it('rejects a present-but-invalid indexNow key (silent feature drop)', () => {

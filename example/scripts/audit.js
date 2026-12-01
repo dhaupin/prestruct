@@ -151,6 +151,8 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
   const warns = []
   const fail = (page, msg) => fails.push({ page, msg })
   const warn = (page, msg) => warns.push({ page, msg })
+  // Site-wide findings that would otherwise repeat once per page.
+  const robotsMissingImagePreview = []
 
   // File-at-path hardening (freestruct Pass 26.13 shape): a file at the
   // outputDir path passes existsSync, and walkHtml's readdirSync would
@@ -341,7 +343,16 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     }
 
     const ldBlocks = [...html.matchAll(/<script type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
-    if (!ldBlocks.length) warn(label, 'no JSON-LD structured data (faqs or buildJsonLd supply it)')
+    // #140: the old message named the config-level `faqs` key, which is retired
+    // (it never had a reader), and the check itself was unreachable whenever
+    // jsonLdDefaults was on -- which is the default -- because the engine's own
+    // Organization/WebSite block always satisfied `ldBlocks.length`. The
+    // warning now points at the seams that exist and only fires when the page
+    // ships no route-scoped node of its own.
+    if (!ldBlocks.length) warn(label, 'no JSON-LD structured data (route.meta.jsonLd or route.meta.faqs supply it)')
+    // Collected across every block on the page: the og:type cross-check below
+    // needs to know what the page says it IS, not just that it has schema.
+    const jsonLdTypes = new Set()
     for (const block of ldBlocks) {
       let parsed
       try { parsed = JSON.parse(block[1]) } catch (e) {
@@ -353,6 +364,7 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
         if (!node || typeof node !== 'object') continue
         if (!node['@type']) { warn(label, 'JSON-LD node without @type'); continue }
         const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']]
+        for (const t of types) if (typeof t === 'string') jsonLdTypes.add(t)
         if (types.includes('LocalBusiness')) {
           const missing = LB_RECOMMENDED.filter(f => !(f in node))
           if (missing.length) warn(label, 'LocalBusiness missing recommended: ' + missing.join(', '))
@@ -372,6 +384,33 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     const h1Texts = h1s.map(m => stripTags(m[1])).filter(Boolean)
     if (!h1Texts.length) warn(label, 'no non-empty <h1>')
     else if (h1Texts.length > 1) warn(label, h1Texts.length + ' <h1> elements (prefer one)')
+
+    // og:type vs the page's own schema (#138): a page whose JSON-LD says it is
+    // an Article/BlogPosting/DefinedTerm while the head says `og:type: website`
+    // unfurls as the root of a site rather than as the record it is. WARN, not
+    // FAIL: og:type is a valid choice the engine cannot overrule (a landing
+    // page legitimately carries Article nodes for its cards), so this reports
+    // the mismatch for the host to judge instead of guessing.
+    const ogType = grabMeta(head, 'property', 'og:type')
+    if (ogType === 'website') {
+      const recordTypes = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'DefinedTerm', 'Product', 'Recipe', 'Event']
+      const claimed = recordTypes.filter(t => jsonLdTypes.has(t))
+      if (claimed.length) {
+        warn(label, 'og:type is "website" but the page ships ' + claimed.join('/') + ' schema - set route.meta.ogType so the unfurl matches the page')
+      }
+    }
+
+    // robots meta completeness (#142): Google reads max-image-preview:large to
+    // decide whether a page may show a full-size thumbnail in Discover and
+    // mobile results. The engine preserves whatever robots tag the shell
+    // carries rather than writing one, so this is opt-in per host and most
+    // hosts have not read the note. Reported once for the SITE, not once per
+    // page: the shell writes the same tag everywhere, so a per-page row would
+    // be the same sentence ten times and would bury the findings that differ.
+    const robotsMeta = grabMeta(head, 'name', 'robots')
+    if (robotsMeta && !/max-image-preview/i.test(robotsMeta)) {
+      robotsMissingImagePreview.push(label)
+    }
   }
 
   // ---------- cross-page duplicates ----------
@@ -399,6 +438,15 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
   }
 
   // ---------- site-level artifacts ----------
+
+  // #142: the max-image-preview gap is one fact about the shell, so it gets
+  // one row naming every page it affects (capped, like the duplicate rows).
+  if (robotsMissingImagePreview.length) {
+    const shown = robotsMissingImagePreview.slice(0, 5).join(', ')
+    const more = robotsMissingImagePreview.length > 5 ? ' +' + (robotsMissingImagePreview.length - 5) + ' more' : ''
+    warn(robotsMissingImagePreview.join(' + '),
+      'robots meta omits max-image-preview:large on ' + robotsMissingImagePreview.length + ' page(s) (' + shown + more + ') - large thumbnails are opt-in for Discover and mobile results')
+  }
 
   const sitemapPath = path.join(outputDir, 'sitemap.xml')
   if (!existsSync(sitemapPath)) {

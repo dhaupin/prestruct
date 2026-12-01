@@ -62,8 +62,28 @@ describe('generateRobots (aeo preset: documented AI-crawler groups)', () => {
       expect(text).toMatch(new RegExp(`User-agent: ${bot}\\nDisallow: /`))
     }
     expect(text).toContain(`Sitemap: ${siteUrl}/sitemap.xml`)
-    // no catch-all group: the preset expresses a policy per documented token
-    expect(text).not.toContain('User-agent: *')
+    // #142: a catch-all states the site-wide policy. Without it the file
+    // listed eleven bots and never said what everyone else may do. Allow: /
+    // is what an unlisted crawler already got, so no bot's behaviour changes.
+    expect(text).toContain('User-agent: *\nAllow: /')
+    // The catch-all comes AFTER the named groups, so a specific Disallow still
+    // wins for the training crawlers above it.
+    expect(text.indexOf('User-agent: *')).toBeGreaterThan(text.indexOf('User-agent: CCBot'))
+  })
+
+  it('aeo { extra } appends host rules after the preset (#142)', () => {
+    const text = generateRobots(config({ robots: { aeo: { extra: ['User-agent: BadBot', 'Disallow: /'] } } }))
+    expect(text).toContain('User-agent: BadBot\nDisallow: /')
+    // Still after the preset's own groups, and before the Sitemap line.
+    expect(text.indexOf('User-agent: BadBot')).toBeGreaterThan(text.indexOf('User-agent: CCBot'))
+    expect(text.indexOf('User-agent: BadBot')).toBeLessThan(text.indexOf('Sitemap:'))
+  })
+
+  it('aeo extra ignores non-strings and blank lines', () => {
+    const text = generateRobots(config({ robots: { aeo: { extra: [null, 42, '   ', 'User-agent: BadBot', 'Disallow: /'] } } }))
+    expect(text).toContain('User-agent: BadBot')
+    expect(text).not.toContain('42')
+    expect(text).not.toContain('null')
   })
 
   it('aeo { aiBots: allow } flips the training group to Allow (site-by-site choice)', () => {

@@ -125,31 +125,94 @@ function defaultGetDeployId() {
  * Twitter card, JSON-LD, deploy-id, canonical, keywords. Idempotent on
  * rebuild (previously injected blocks are replaced). Library-safe: returns,
  * never exits.
- *
- * @param {object} config - full ssr.config.js export
+ */
 /**
  * Config-driven JSON-LD defaults (#30): Organization + WebSite, built from
  * the same siteName/siteUrl/author keys the head already consumes. A host
  * that never defines buildJsonLd still ships both blocks. Exported for the
  * battery: the shape is a contract, not an implementation detail.
  *
- * @param {{siteUrl?: string, siteName?: string, author?: string}} config
+ * Seams added for #141, all backwards compatible -- a host that sets none of
+ * the new keys gets the old output plus the ids:
+ *
+ *   - stable `@id`s (`<siteUrl>/#org`, `<siteUrl>/#site`, `/#person`), so a
+ *     route's own nodes can reference the identity nodes even though
+ *     inject-brand and prerender write separate <script> blocks. Separate
+ *     blocks are separate documents to a naive parser, but a shared `@id` is
+ *     how JSON-LD's own linking works, so `{"@id": ".../#org"}` resolves.
+ *   - `org.logo` (URL or ImageObject) and `org.sameAs`: the two fields the
+ *     Organization/logo rich result wants, neither reachable from config.
+ *   - `author` becomes a `Person` node instead of only a name fallback for
+ *     the Organization. A host with `author: 'someone'` used to get an
+ *     Organization named after the site and no author entity at all.
+ *
+ * @param {{siteUrl?: string, siteName?: string, author?: (string|object),
+ *   org?: {logo?: (string|object), sameAs?: (string|Array<string>)}}} config
  * @returns {object|null} wrapped payload ({@graph}) or null when nothing
  *   is derivable (no siteUrl AND no siteName/author).
  */
-export function buildDefaultJsonLd({ siteUrl, siteName, author } = {}) {
+export function buildDefaultJsonLd({ siteUrl, siteName, author, org } = {}) {
   const base = siteUrl ? siteUrl.replace(/\/$/, '') : ''
+  const orgId  = base ? `${base}/#org`  : null
+  const siteId = base ? `${base}/#site` : null
+  // `author` may be a plain name or an object carrying url/sameAs; the object
+  // form is what lets a Person be more than a label.
+  const authorName = typeof author === 'string' ? author : (author && typeof author === 'object' ? author.name : null)
+  const authorUrl  = author && typeof author === 'object' && typeof author.url === 'string' ? author.url : null
+  const authorSameAs = author && typeof author === 'object' ? author.sameAs : null
+  const personId = base ? `${base}/#person` : null
+
   const nodes = []
-  if (siteName || author || base) {
-    const org = { '@type': 'Organization' }
-    if (siteName || author) org.name = siteName || author
-    if (base) org.url = base
-    nodes.push(org)
+  const orgCfg = org && typeof org === 'object' ? org : {}
+  if (siteName || authorName || base) {
+    const organization = { '@type': 'Organization' }
+    if (orgId) organization['@id'] = orgId
+    if (siteName || authorName) organization.name = siteName || authorName
+    if (base) organization.url = base
+    // logo accepts a URL string or an ImageObject. A bare string is wrapped
+    // because schema.org wants an ImageObject for the logo rich result, and
+    // the wrapper is what makes `url` the only required field.
+    const logo = orgCfg.logo
+    if (typeof logo === 'string' && logo) {
+      organization.logo = { '@type': 'ImageObject', url: logo }
+    } else if (logo && typeof logo === 'object' && !Array.isArray(logo)) {
+      organization.logo = { '@type': 'ImageObject', ...logo }
+    }
+    // sameAs consolidates the entity with its other presences (repo, socials).
+    const sameAs = orgCfg.sameAs
+    if (typeof sameAs === 'string' && sameAs) organization.sameAs = [sameAs]
+    else if (Array.isArray(sameAs)) {
+      const clean = sameAs.filter(s => typeof s === 'string' && s)
+      if (clean.length) organization.sameAs = clean
+    }
+    // founder points at the Person node below; a host that only set a bare
+    // `author` string still gets the reference, which is the fix for "author
+    // never becomes an entity".
+    if (personId && (authorName || authorUrl)) organization.founder = { '@id': personId }
+    nodes.push(organization)
+  }
+  // Person is only emitted with a name: a nameless Person is schema-invalid,
+  // the same rule the WebSite node below follows.
+  if (authorName) {
+    const person = { '@type': 'Person' }
+    if (personId) person['@id'] = personId
+    person.name = authorName
+    if (authorUrl) person.url = authorUrl
+    const personSameAs = Array.isArray(authorSameAs) ? authorSameAs.filter(s => typeof s === 'string' && s) : []
+    if (personSameAs.length) person.sameAs = personSameAs
+    nodes.push(person)
   }
   // WebSite is only emitted with BOTH identity facts: a name-less or
   // URL-less WebSite node is schema-invalid, not "shorter defaults".
   if (siteName && base) {
-    nodes.push({ '@type': 'WebSite', name: siteName, url: base })
+    const site = { '@type': 'WebSite' }
+    if (siteId) site['@id'] = siteId
+    site.name = siteName
+    site.url = base
+    // publisher is what ties the site to the org; without it a crawler has to
+    // infer the relationship from a shared name.
+    if (orgId) site.publisher = { '@id': orgId }
+    nodes.push(site)
   }
   if (nodes.length === 0) return null
   return { '@context': 'https://schema.org', '@graph': nodes }
@@ -164,7 +227,7 @@ export function injectBrand(config, distDir = resolve('dist'), { getDeployId = d
   const {
     platform = 'cloudflare',
     siteUrl, siteName, author, tagline, ogImage, keywords,
-    routes = [], buildJsonLd, proxy = {}, jsonLdDefaults,
+    routes = [], buildJsonLd, proxy = {}, jsonLdDefaults, org,
   } = config
 
   // Only generate Cloudflare-specific files (_headers, _redirects)
@@ -367,7 +430,7 @@ export function injectBrand(config, distDir = resolve('dist'), { getDeployId = d
     // siteName/siteUrl/author - the exact data Organization/WebSite need.
     // Defaults emit those two nodes; jsonLdDefaults: false opts out. The
     // payload walks the same object/array wrapper as the host-provided form.
-    const defaults = buildDefaultJsonLd({ siteUrl, siteName, author })
+    const defaults = buildDefaultJsonLd({ siteUrl, siteName, author, org })
     if (defaults) {
       jsonLdBlock = `
     <!-- JSON-LD Structured Data -- engine defaults (set jsonLdDefaults: false in ssr.config.js to skip) -->

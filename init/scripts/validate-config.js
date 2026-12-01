@@ -36,21 +36,28 @@ export function defineConfig(config) {
 // green build that silently loses SEO surface.
 export const KNOWN_CONFIG_KEYS = [
   'siteUrl', 'siteName', 'author', 'tagline', 'ogImage', 'keywords',
-  'appLayoutPath', 'routes', 'notFound', 'robots', 'proxy', 'faqs',
+  'appLayoutPath', 'routes', 'notFound', 'robots', 'proxy',
   'deployId', 'deployIdFooter', 'buildJsonLd', 'fetchRoutes', 'platform',
   // The family ride-along set (2026-10 issue walk): structured-data
   // defaults and per-route nodes, the verification/discovery head set,
   // IndexNow, the postBuild hook seam, and the llms.txt opt-out.
   'jsonLdDefaults',
+  // #141: the Organization block's logo/sameAs seam.
+  'org',
   'alternates', 'verification', 'feed', 'searchUrl', 'breadcrumb',
   'indexNow', 'hooks', 'runHooks', 'ogImageGeneration',
   'llms',
 ]
 
-// Retired keys: each entry names what owns the behavior now. Empty today --
-// no shipped key has ever been removed without a replacement seam. Entries:
-// { key: string, note: string }
-export const RETIRED_CONFIG_KEYS = []
+// Retired keys: each entry names what owns the behavior now. A retired key is
+// not an unknown key -- it gets its own message so a host that used the old
+// seam is told where the behavior moved instead of just "unknown key".
+export const RETIRED_CONFIG_KEYS = [
+  {
+    key: 'faqs',
+    note: 'a site-wide FAQPage claims every page asks the same questions; use route.meta.faqs (prestruct#140), which emits the FAQPage on that route only',
+  },
+]
 
 /**
  * Collect unknown/retired ssr.config.js keys as warning strings (#52).
