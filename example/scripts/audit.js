@@ -229,6 +229,19 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
       if (ogUrl && ogUrl.replace(/\/$/, '') !== canonKey) {
         warn(label, 'og:url (' + ogUrl + ') does not match the canonical (' + canonical + ')')
       }
+      // A canonical must name a page this build baked. It is the URL a
+      // crawler is told to index INSTEAD of this one, so pointing it at a
+      // path that was never baked (a typo, a renamed route, a copy-pasted
+      // canonical) silently asks Google to index a 404 and deindexes the
+      // real page. The duplicate check cannot see this: a unique-but-wrong
+      // canonical collides with nothing. Resolved through the same
+      // urlToDisk/sitemapLocToPage pair the sitemap check uses.
+      if (/^https?:\/\//i.test(canonical)) {
+        const canonPage = sitemapLocToPage(canonical, { outputDir, config })
+        if (canonPage === null && urlToDisk(canonical, { outputDir, config }) !== null) {
+          fail(label, 'canonical ' + canonical + ' names no page this build baked')
+        }
+      }
     }
 
     // Duplicate tags ride the FAIL class: missing-only injection never adds

@@ -263,6 +263,44 @@ describe('auditOutput: FAIL classes', () => {
     expect(hit.page).toContain('about.html')
   })
 
+  it('a canonical naming a page that was never baked is a FAIL (unique, so dedupe cannot see it)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      // A canonical that collides with NOTHING: it is unique, absolute and
+      // well-formed, so every prior check passes. Only resolving it against
+      // the baked tree catches that the page it names does not exist.
+      'about.html': CLEAN_HEAD
+        .replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A different description that also clears the seventy-character band for search previews."')
+        .replace('<link rel="canonical" href="https://e2e.test" />',
+                 '<link rel="canonical" href="https://e2e.test/renamed-away" />'),
+    })
+    const r = audit(root)
+    const hit = r.fails.find(f => f.msg.includes('names no page this build baked'))
+    expect(hit).toBeTruthy()
+    expect(hit.page).toContain('about.html')
+    expect(r.fails.some(f => f.msg.includes('the same canonical'))).toBe(false)
+  })
+
+  it('a canonical naming a page that WAS baked stays clean (the check is not a blanket refusal)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'about.html': CLEAN_HEAD
+        .replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A different description that also clears the seventy-character band for search previews."')
+        .replace('<link rel="canonical" href="https://e2e.test" />',
+                 '<link rel="canonical" href="https://e2e.test/about.html" />'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('names no page this build baked'))).toBe(false)
+  })
+
   it('og:url disagreeing with the canonical is a WARN (split signals, not a broken page)', () => {
     const root = makeRoot()
     writeArtifacts(root)
