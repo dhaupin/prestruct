@@ -41,6 +41,36 @@ Four site-level checks now ride the same report:
 Seven fixtures prove each one bites, and the live 11-page example site still
 audits 0 failures / 0 warnings.
 
+### The audit graded tag SHAPE but never resolved it against the baked tree
+
+Four more head-level properties were ungraded, and the gap was not theoretical.
+Measured before the fix: a page whose canonical pointed at
+`https://prestruct.creadev.org/does-not-exist` - a route that was never baked -
+produced **0 failures**. It was unique, absolute and well-formed, so every
+existing check passed it. The duplicate-canonical check structurally cannot see
+this case: a unique-but-wrong canonical collides with nothing. The page would
+have told Google to index a 404 in place of itself.
+
+Four checks now ride the same report:
+
+- **A canonical must name a page this build baked, or it FAILs.** Resolved
+  through the same `urlToDisk`/`sitemapLocToPage` pair the sitemap `<loc>` check
+  already uses, so site-local URL handling stays in one place. A cross-origin
+  canonical is not ours to verify and is left alone.
+- **Missing `<html lang>` is a FAIL.** Screen readers pick a voice from it and
+  crawlers scope language signals with it, so an unset lang is a real defect
+  rather than a cosmetic omission. A malformed tag (`lang="english!!!"`) is a
+  WARN: the attribute is there, it just is not well-formed.
+- **Missing viewport meta is a FAIL.** Without it a mobile browser lays the page
+  out at desktop width and scales down. A viewport carrying `user-scalable=no`
+  or a `maximum-scale` under 5 is a WARN, because it blocks pinch-zoom.
+- **An hreflang alternate must resolve to a baked page, or it FAILs.** An
+  alternate pointing at a 404 tells Google the translation does not exist. A set
+  with no `x-default` is a WARN: unmatched locales get no fallback.
+
+Six fixtures prove each one bites, and the live 11-page example site still
+audits 0 failures / 0 warnings.
+
 ### Fixed: the npm parity gate had no teeth (it passed with the link deleted)
 
 The gate claimed to prove every surface advertises the package on npm, but it

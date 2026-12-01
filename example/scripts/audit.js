@@ -188,6 +188,54 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
       continue
     }
 
+    // <html lang> is outside the head slice, so it is read from the full
+    // document. A missing lang is a FAIL: screen readers pick a voice from it
+    // and crawlers use it to scope language signals, so an unset lang is not
+    // a cosmetic omission. An invalid tag is a WARN - the attribute exists,
+    // it just may not parse as a well-formed BCP-47 primary subtag.
+    const langMatch = html.match(/<html[^>]*\slang\s*=\s*["']([^"']*)["']/i)
+    if (!langMatch || !langMatch[1].trim()) fail(label, 'missing <html lang> (screen readers and crawlers both read it)')
+    else if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(langMatch[1].trim())) {
+      warn(label, 'html lang "' + langMatch[1].trim() + '" is not a well-formed language tag')
+    }
+
+    // viewport: without it a mobile browser lays the page out at desktop width
+    // and scales down, which is a real usability failure rather than a taste
+    // call. Absent is a FAIL; a viewport that sets user-scalable=no or a
+    // maximum-scale below 5 blocks pinch-zoom (an accessibility regression).
+    const viewport = grabMeta(head, 'name', 'viewport')
+    if (!viewport) fail(label, 'missing viewport meta (mobile renders at desktop width)')
+    else if (/user-scalable\s*=\s*no/i.test(viewport) || /maximum-scale\s*=\s*([0-4](\.\d+)?)/i.test(viewport)) {
+      warn(label, 'viewport blocks pinch-zoom: ' + viewport)
+    }
+
+    // hreflang alternates: prerender emits them from config, so the audit
+    // grades the emitted set. Each href must resolve to a baked page (an
+    // alternate pointing at a 404 tells Google the translation does not
+    // exist) and each tag must be a plausible language tag. A set without an
+    // x-default is a WARN: it leaves crawlers no fallback for unmatched
+    // locales.
+    const altTags = [...head.matchAll(/<link[^>]+rel=["']alternate["'][^>]*>/gi)].map(m => m[0])
+    if (altTags.length) {
+      let sawDefault = false
+      for (const tag of altTags) {
+        const hl = (tag.match(/hreflang\s*=\s*["']([^"']*)["']/i) || [])[1]
+        const href = (tag.match(/href\s*=\s*["']([^"']*)["']/i) || [])[1]
+        if (!hl) { warn(label, 'alternate link without hreflang'); continue }
+        if (/^x-default$/i.test(hl)) sawDefault = true
+        else if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(hl)) {
+          warn(label, 'hreflang "' + hl + '" is not a well-formed language tag')
+        }
+        if (href && /^https?:\/\//i.test(href)) {
+          const altPage = sitemapLocToPage(href, { outputDir, config })
+          if (altPage === null && urlToDisk(href, { outputDir, config }) !== null) {
+            fail(label, 'hreflang ' + hl + ' points at ' + href + ' which this build never baked')
+          }
+        }
+      }
+      if (!sawDefault) warn(label, 'hreflang set has no x-default fallback')
+    }
+
     const titleMatch = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
     if (!titleMatch || !titleMatch[1].trim()) fail(label, 'missing <title>')
     else {

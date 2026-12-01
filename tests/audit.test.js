@@ -29,6 +29,7 @@ const CLEAN_HEAD = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <title>Home | Site Co</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="A description that comfortably clears the seventy-character band for search previews." />
   <meta name="author" content="Site" />
   <link rel="canonical" href="https://e2e.test" />
@@ -299,6 +300,78 @@ describe('auditOutput: FAIL classes', () => {
     })
     const r = audit(root)
     expect(r.fails.some(f => f.msg.includes('names no page this build baked'))).toBe(false)
+  })
+
+  it('missing <html lang> is a FAIL (screen readers pick a voice from it)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, { 'index.html': CLEAN_HEAD.replace('<html lang="en">', '<html>') })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('missing <html lang>'))).toBe(true)
+  })
+
+  it('a malformed lang tag is a WARN, not a FAIL (present but not well-formed)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, { 'index.html': CLEAN_HEAD.replace('<html lang="en">', '<html lang="english!!!">') })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('not a well-formed language tag'))).toBe(true)
+    expect(r.fails.some(f => f.msg.includes('lang'))).toBe(false)
+  })
+
+  it('missing viewport meta is a FAIL (mobile lays out at desktop width)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n', ''),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('missing viewport meta'))).toBe(true)
+  })
+
+  it('a viewport that blocks pinch-zoom is a WARN (an accessibility regression)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('width=device-width, initial-scale=1.0',
+                                       'width=device-width, initial-scale=1.0, user-scalable=no'),
+    })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('viewport blocks pinch-zoom'))).toBe(true)
+  })
+
+  it('an hreflang alternate pointing at an unbaked page is a FAIL', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="fr" href="https://e2e.test/fr/" />\n  <link rel="alternate" hreflang="x-default" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('hreflang fr points at') && f.msg.includes('never baked'))).toBe(true)
+  })
+
+  it('an hreflang set with no x-default is a WARN (no fallback for unmatched locales)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="fr" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('no x-default fallback'))).toBe(true)
+  })
+
+  it('a well-formed hreflang set resolving to baked pages stays clean', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="en" href="https://e2e.test" />\n  <link rel="alternate" hreflang="x-default" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('hreflang'))).toBe(false)
+    expect(r.warns.some(w => w.msg.includes('hreflang'))).toBe(false)
   })
 
   it('og:url disagreeing with the canonical is a WARN (split signals, not a broken page)', () => {
