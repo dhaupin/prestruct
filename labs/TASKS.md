@@ -1216,3 +1216,18 @@ Vetted every open prestruct issue and PR against the tree. Receipts over recolle
 - **#145 dependabot grouping** - **fixed** (2a618b2). The `github-actions` group carried `patterns: ["*"]` with no `update-types`, so majors rode in with minors, contradicting the file's own header. Added the `minor`/`patch` filter; parsed the file back to confirm.
 
 No code was changed for #134/#138/#139/#140/#141/#142 - they are vetted, not implemented. Commented findings only.
+
+---
+
+### 2026-12-01 - session: the dependabot lane drain (5 PRs, all vetted, none trusted)
+
+The backlog was five open dependabot PRs across two repos, every one still aimed at `main`. Draining them meant two things at once: land the changes, and prove each one was safe rather than assume a patch bump is safe.
+
+- **#153 eslint 9 -> 10 (major).** Installed 9.39.4 and 10.16.0 and ran both over the SAME tree, then diffed the machine-readable (`-f json`) output: 11 warnings each, identical file/line/rule triples, 0 errors, exit 0. Also confirmed the lint script's `--ext` flag is still accepted by 10.16.0 - an unrecognised flag there would have made the bump look clean while silently linting fewer files, which is the failure mode a bare "it passed" would have hidden.
+- **#124 express 4 -> 5 (major).** Vetted live, not by reading. Built the app, listened on a real socket, fetched a deep path: 302 with the expected `Location`. Express 5 dropped `app.all('*')` as a catch-all (path-to-regexp 8), but the proxy already uses a pathless `app.use`, so no code change was needed and that is now a receipt rather than an assumption.
+- **#91 freestruct github-actions group.** Three of its four changes were already on staging; only `ruby/setup-ruby` was real. Two competing v1-line SHAs existed (staging's vs the PR's), so compared commit dates upstream and took the newer (2026-11-25 over 2026-11-06). All bumped SHAs confirmed to resolve (HTTP 200).
+- **#149 / #119 already superseded.** Verified against the tree before closing, not from the PR text: staging already calls the docs lane at `cd2536b`, and `/init` is on react-router-dom `^7.18.7`, above #119's 7.18.5.
+- **The root cause, again.** Dependabot had no `target-branch`, so updates opened on `main` and skipped the one place the family flow validates a change. Both ecosystems now target `staging` in prestruct and freestruct, matching tresridge.
+- **Lane restored.** `main` is a clean ancestor of `staging` in both repos (0 main-only commits), so promotion is a fast-forward.
+- **Gap noted, not fixed.** `check-action-pins.cjs` validates SHA *shape* only. A well-formed but nonexistent 40-hex ref passes it, so the bump check needed the upstream existence call by hand. Worth a fixture if the family wants that leg mechanical.
+- **Battery.** prestruct 413/413. freestruct 225/225 across its five `node --test` suites; both pin guards PASS.
