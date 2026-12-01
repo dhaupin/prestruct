@@ -49,5 +49,5 @@ jobs:
       # prestruct consumes freestruct as an npm devDep, so point at the install.
       freestruct-cmd: node node_modules/freestruct/bin/freestruct.mjs
       # Pin the crashtest dogfood leg to the version prestruct's committed
-      # ledger was cut with (v1.3.0), not the lane's default moving ref.
-      crashtest-ref: 873828743d7cc715893619e6295cb0a81251a439
+      # ledger was cut with (v1.4.0), not the lane's default moving ref.
+      crashtest-ref: 327caaea2de2663783537cdfff89d75f4ff53495
