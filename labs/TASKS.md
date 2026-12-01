@@ -1253,3 +1253,76 @@ The 2026-11-14 vetting pass confirmed all six SEO issues were real and changed n
 **Battery.** 438/438 (was 413), `npm run gate` clean across sync/docs/claims/pins/lint, `npm run e2e` all pass, example build 10/10 pages and 0 audit failures. Pushed to `staging` at `10edb3a`.
 
 **freestruct: nothing to port.** It has 0 open issues and already carries these seams in its own shape - per-page HTML-comment overrides (`PERPAGE_KEYS` includes `ogType`) and a `noindexExtrasGate` that skips breadcrumb/article/feed/verification on noindex pages, which is the same exclusion class prestruct just added. Different engine (`engine/seo.js`, no `prerender.js`), so the prestruct patch does not transplant. Its gate is green at 198 tests.
+
+### 2026-11-03 - session: the passes on prestruct and freestruct (bugs, gaps, edges)
+
+Two repos, one question each: where does the engine silently do the wrong thing
+instead of saying so? Every finding below was reproduced before it was fixed,
+and every fix has a test that fails without it (verified by reverting the fix
+and watching the pin go red).
+
+**P1 - route collisions that overwrote a page.** `validate-config` compared
+paths as raw strings. `/blog` and `/blog/` are different strings and one file:
+`path.join(dist, 'blog/', 'index.html')` is `dist/blog/index.html`. Proved it
+against the real write path - both routes wrote, the second `<title>`
+survived, the first page was gone. Same class for `//a` vs `/a` (`path.join`
+collapses) and an NFC/NFD pair (macOS normalizes to NFD, so two spellings are
+one filename). All three are now errors, keyed on `routeDiskKey()`. The
+case-only class (`/Blog` vs `/blog`) is legal on Linux and fatal on macOS and
+Windows, so it **warns** through `configKeyWarnings` instead - failing it would
+reject a config that builds correctly for its author and only breaks after a
+deploy. An existing test asserted the trailing-slash pair was legal; it
+encoded the bug, so it was flipped with the proof in the comment.
+
+**P2 - `siteUrl` with a query corrupted every canonical.** String
+concatenation turned `https://e.test/?x=1` + `/about` into
+`https://e.test/?x=1/about`, which resolves to the HOME page with a junk query:
+every route on such a site claimed the same canonical. `originOf` first fixed
+it by dropping to the bare origin, which then broke subdirectory deploys
+(`https://e.test/sub/` + `/about`). The right helper is `baseUrlOf`: drop the
+query and fragment, keep the path. `validateConfig` now rejects a `siteUrl`
+with a query or fragment outright; the builder is honest regardless, because
+`injectMeta` is importable without the validator.
+
+**P3 - `readCache` returned whatever JSON parsed.** A cache file containing
+`null`, `[]`, `"str"` or `123` is valid JSON and not a route map, so the crash
+landed downstream in `Object.keys(cache)` where the message named neither the
+cache nor the file. A non-object now takes the same "render once" path a
+corrupt file already took.
+
+**P4 - llms.txt markdown injection.** `oneline` strips newlines but not inline
+markdown, so a title of `[Docs](https://evil.test)` shipped a live off-site
+link and a stray `]` closed the label early. `mdInline` escapes the characters
+that open or close inline structure (`\ ` * _ [ ] ( ) #`); `|`, `<`, `>` and
+`~` are deliberately left alone, since they cannot forge structure and
+escaping them made ordinary titles ("A | B") unreadable.
+
+**P5 - SSRF guard was literal-only.** `localhost.localdomain` (RHEL/Fedora
+`/etc/hosts` loopback) was allowed, and `ip6-localhost` (Debian/Ubuntu) opened
+a socket - proved by ECONNREFUSED rather than a DNS failure. Both are
+hostnames, so the numeric classifier never saw them. Added an explicit
+`LOOPBACK_ALIASES` set rather than a `localhost` suffix rule, because
+`notlocalhost.com` is a public site. Separately, `headCheck` is exported and
+only guarded its *redirects*, so any caller other than `auditExternalLinks`
+had a private-network fetcher: hop 0 now gets the same policy, with an
+`allowPrivateHosts` seam so the battery can still drive a loopback fixture
+(the seam does not relax redirects).
+
+**Verified sound, deliberately not changed.** freestruct's `escAttr` leaves a
+raw `&` - probed with parse5: a plain `&` round-trips unchanged, and
+`&copy=`/`&reg=`/`&amp=` in query strings are not decoded in attributes, so
+the pin is right and escaping `&` would double-encode. The comment breakout,
+CDATA, and `siteUrl` scheme checks all behave.
+
+**freestruct.** One real bug, the same canonical class: `canonicalBase` did
+`config.site.url.replace(/\/$/, '')`, so a query-bearing `site.url` produced
+`https://e.test/?x=1/about`. Fixed in the builder (path preserved) and warned
+in `collectConfigDiagnostics`. Its 3 new pins pushed the battery 198 -> 201,
+which tripped its own count census - the docs claims in `docs/index.md`,
+`AGENTS.md`, `CONTRIBUTING.md` and `DEPLOY.md` now say 201, which is the census
+working as designed.
+
+**Battery.** prestruct 438 -> 466 (24 files), `npm run gate` clean across
+sync/docs/claims/pins/lint; example build 10/10 pages, 0 audit failures.
+freestruct 198 -> 201, `npm run gate` clean, docs audit clean, packs selftest
+teeth proven.

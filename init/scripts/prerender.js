@@ -86,6 +86,35 @@ export function escapeReplacement(s) {
   return String(s || '').replace(/\$/g, '$$$$')
 }
 
+/**
+ * The base a route path is appended to: `siteUrl` with any query or fragment
+ * removed and no trailing slash.
+ *
+ * Only the query/fragment may be dropped -- the PATH must survive, because a
+ * site served from a subdirectory (`https://e.test/sub/`) needs every derived
+ * URL to keep that prefix. Stripping to the bare origin silently moved such a
+ * site's canonicals to the domain root.
+ *
+ * The query is what makes the raw string unusable: `https://e.test/?x=1` +
+ * `/about` resolves to the HOME page with a junk query, not to /about, so every
+ * route on such a site claimed the same canonical.
+ *
+ * @param {string} siteUrl - configured site origin (optionally with a path)
+ * @returns {string} base URL without query, fragment, or trailing slash
+ */
+export function baseUrlOf(siteUrl) {
+  let base = String(siteUrl || '').trim()
+  try {
+    const parsed = new URL(base)
+    parsed.search = ''
+    parsed.hash = ''
+    base = parsed.href
+  } catch {
+    return ''
+  }
+  return base.replace(/\/$/, '')
+}
+
 // HTML attribute/text escaping for values landed in the baked HTML by
 // injectMeta and generate404. Route meta titles/descriptions/OG images are
 // operator config today, but CSM-fed configs interpolate third-party data --
@@ -320,6 +349,27 @@ function oneline(value) {
 }
 
 /**
+ * Escape a value for inline markdown TEXT (llms.txt link labels, headings).
+ *
+ * `oneline` already removes the newlines that would start a new block, but
+ * inline markdown still runs inside a line: a title of `[Docs](https://evil)`
+ * shipped as a live link pointing off-site, and a stray `]` closed the label
+ * early so the rest of the title rendered as markup. llms.txt is read by
+ * models, not browsers, so a forged link is a content-integrity problem
+ * rather than an XSS one -- but it is still content the author did not write.
+ *
+ * Only the characters that open or close inline structure are escaped. `|`,
+ * `<`, `>` and `~` are left alone: they cannot forge a link or a heading, and
+ * escaping them made ordinary titles ("A | B") unreadable in the raw file.
+ *
+ * @param {string} value - raw title/description text
+ * @returns {string} markdown-safe inline text
+ */
+function mdInline(value) {
+  return oneline(value).replace(/([\\`*_[\]()#])/g, '\\$1')
+}
+
+/**
  * Write llms.txt into dist. Routes only: the prerendered route set (the
  * same gate sitemap honors). @returns {string|null} the written path.
  */
@@ -330,11 +380,11 @@ export function generateLlms(routes, config, distDir) {
     console.log('[prerender] llms.txt exists - leaving it untouched')
     return null
   }
-  const base = ((config && config.siteUrl) || '').replace(/\/$/, '')
+  const base = baseUrlOf(config && config.siteUrl)
   const lines = []
-  lines.push('# ' + oneline((config && config.siteName) || 'Site'))
+  lines.push('# ' + mdInline((config && config.siteName) || 'Site'))
   const tagline = config && config.tagline
-  if (tagline) lines.push('', '> ' + oneline(tagline))
+  if (tagline) lines.push('', '> ' + mdInline(tagline))
   lines.push('', '## Docs', '')
   let count = 0
   // #134: llms.txt advertises routes the same way sitemap.xml does, so a
@@ -342,9 +392,12 @@ export function generateLlms(routes, config, distDir) {
   // which pages exist.
   for (const r of indexableRoutes(routes)) {
     if (!r || typeof r.path !== 'string') continue
-    const title = oneline((r.meta && r.meta.title) || r.path)
-    const desc = (r.meta && r.meta.description) ? ': ' + oneline(r.meta.description) : ''
-    lines.push('- [' + title + '](' + base + (r.path === '/' ? '/' : r.path) + ')' + desc)
+    const title = mdInline((r.meta && r.meta.title) || r.path)
+    const desc = (r.meta && r.meta.description) ? ': ' + mdInline(r.meta.description) : ''
+    // The destination is a URL path this build validated (no ')', no
+    // whitespace, no control characters), so it needs no markdown wrapper.
+    const href = base + (r.path === '/' ? '/' : r.path)
+    lines.push('- [' + title + '](' + href + ')' + desc)
     count++
   }
   fs.writeFileSync(target, lines.join('\n') + '\n', 'utf-8')
@@ -450,7 +503,14 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
   // slash would otherwise join into `https://site//about` on every page's
   // canonical + og:url.robots.txt already strips; this is the same contract
   // at the injection seam.
-  const url     = escapeReplacement(escapeHtml(`${(siteUrl || '').replace(/\/$/, '')}${routePath === '/' ? '' : routePath}`))
+  //
+  // The base carries no query or fragment: a `siteUrl` written as
+  // `https://e.test/?x=1` used to concatenate into `https://e.test/?x=1/about`,
+  // which is not a URL for /about at all -- the query swallowed the path, so
+  // every route canonical on that site pointed at the home page with a junk
+  // query. validateConfig rejects that shape outright; this guards the library
+  // path. A subdirectory prefix in siteUrl is kept, as it must be.
+  const url     = escapeReplacement(escapeHtml(`${baseUrlOf(siteUrl)}${routePath === '/' ? '' : routePath}`))
 
   if (title) {
     html = html.replace(/<title>[^<]*<\/title>/,                                     `<title>${title}</title>`)
@@ -656,7 +716,13 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
 export function readCache({ cacheFile = enginePaths().cacheFile } = {}) {
   try {
     if (fs.existsSync(cacheFile)) {
-      return JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+      const parsed = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+      // A cache file is a route-keyed MAP. `null`, an array, a string or a
+      // number is valid JSON but not a map: returning it as-is moved the crash
+      // downstream to `Object.keys(cache)` in the prerender loop, where the
+      // message named neither the cache nor the file. Treat a non-object as
+      // absent (the same "render once" path a corrupt file already takes).
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
     }
   } catch {}
   return {}
@@ -850,7 +916,10 @@ export function indexableRoutes(routes) {
  * @returns {string} sitemap.xml contents
  */
 export function generateSitemap(routes, siteUrl, routeMtimes = new Map()) {
-  const base = (siteUrl || '').replace(/\/$/, '') // #53: never join onto a doubled slash
+  // Same seam as injectMeta's canonical (#53 + query fix): a siteUrl carrying
+  // a query or fragment would otherwise build <loc> values that resolve to a
+  // different page than the route they name.
+  const base = baseUrlOf(siteUrl)
   // #134: a noindexed route is not advertised. Filtering here (rather than at
   // every call site) means the CLI, the battery and a library caller all get
   // the same file.

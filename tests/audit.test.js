@@ -566,7 +566,7 @@ describe('auditExternalLinks', () => {
     })
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     try {
-      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`)
+      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`, { allowPrivateHosts: true })
       expect(problem).toMatch(/redirect to private host/)
     } finally {
       server.close()
@@ -582,7 +582,7 @@ describe('auditExternalLinks', () => {
     })
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     try {
-      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`)
+      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`, { allowPrivateHosts: true })
       expect(problem).toMatch(/redirect to private host 127\.0\.0\.1/)
     } finally {
       server.close()

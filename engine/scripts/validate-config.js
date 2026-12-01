@@ -78,7 +78,62 @@ export function configKeyWarnings(config) {
       warnings.push(`unknown config key "${key}" (typo? see the config reference)`)
     }
   }
+  // Case-only route collisions: two routes whose paths differ only in letter
+  // case write ONE file on a case-insensitive filesystem (macOS/Windows), so
+  // the second silently overwrites the first. That is legal on Linux, which
+  // is why it warns instead of failing -- the author's build is correct and
+  // the deploy target is what breaks.
+  if (Array.isArray(config.routes)) {
+    const byCase = new Map()
+    config.routes.forEach((route, i) => {
+      if (!route || typeof route !== 'object' || typeof route.path !== 'string') return
+      const key = routeCaseKey(route.path)
+      if (byCase.has(key)) {
+        const first = byCase.get(key)
+        // Only a genuine case difference warns: `/blog` vs `/blog/` shares the
+        // case key but is already an ERROR above (same file everywhere), and
+        // reporting it here as "differs only by case" was simply wrong.
+        if (routeDiskKey(first.path) !== routeDiskKey(route.path)) {
+          warnings.push(`routes[${i}].path "${route.path}" differs from routes[${first.index}].path "${first.path}" only by case -- one overwrites the other on macOS/Windows`)
+        }
+        return
+      }
+      byCase.set(key, { path: route.path, index: i })
+    })
+  }
   return warnings
+}
+
+/**
+ * The on-disk identity of a route path: the key two routes collide on when
+ * prerender writes `dist/<path>/index.html`.
+ *
+ * Normalizes the ways two distinct strings reach one file on ANY platform --
+ * trailing slash (`path.join` drops it), repeated slashes (collapsed), and
+ * Unicode composition (macOS normalizes to NFD, so an NFC and an NFD spelling
+ * are one filename). Case is folded separately by `routeCaseKey`, because
+ * case-only collisions are real on macOS/Windows but legal on Linux.
+ *
+ * @param {string} routePath - a route path beginning with '/'
+ * @returns {string} collision key
+ */
+export function routeDiskKey(routePath) {
+  return String(routePath)
+    .normalize('NFC')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '') || '/'
+}
+
+/**
+ * The case-folded variant of `routeDiskKey`. Two routes that differ only in
+ * case write one file on a case-insensitive filesystem; this is the key that
+ * finds them so the config can warn regardless of the author's platform.
+ *
+ * @param {string} routePath - a route path beginning with '/'
+ * @returns {string} case-folded collision key
+ */
+export function routeCaseKey(routePath) {
+  return routeDiskKey(routePath).toLowerCase()
 }
 
 /**
@@ -109,6 +164,18 @@ export function validateConfig(config) {
   // Required: siteUrl (origin or full URL, no trailing slash enforced upstream)
   if (typeof config.siteUrl !== 'string' || !/^https?:\/\//.test(config.siteUrl.trim())) {
     errors.push('siteUrl is required and must start with http:// or https://')
+  } else {
+    // siteUrl is a SITE ORIGIN: every canonical, og:url, sitemap <loc> and
+    // JSON-LD @id is built by appending a route path to it. A query or
+    // fragment cannot be appended to -- `https://e.test/?x=1` + `/about`
+    // resolves to the home page with a junk query, so every page on the site
+    // would claim the same canonical. A path is accepted (a site served from
+    // a subdirectory) but a query or fragment is not.
+    let parsed = null
+    try { parsed = new URL(config.siteUrl.trim()) } catch { /* scheme check above is the message */ }
+    if (parsed && (parsed.search || parsed.hash)) {
+      errors.push(`siteUrl: "${config.siteUrl}" must not carry a query or fragment -- route paths are appended to it, so a query swallows the path`)
+    }
   }
 
   // routes: array of route objects; duplicate paths are an error because two
@@ -138,6 +205,14 @@ export function validateConfig(config) {
       if (typeof route.path === 'string' && (route.path.includes('..') || route.path.includes('\\'))) {
         errors.push(`routes[${i}].path: "${route.path}" contains ".." or backslash -- route paths cannot escape dist/`)
       }
+      // A route path is a URL path, not a filename: '?' and '#' start the
+      // query/fragment, and neither can appear in the directory prerender
+      // creates (on Windows '?' is illegal outright; on POSIX it bakes a
+      // directory no browser can request). Control characters would also
+      // land in the <loc> and the baked attribute values.
+      if (typeof route.path === 'string' && /[?#\u0000-\u001f\u007f]/.test(route.path)) {
+        errors.push(`routes[${i}].path: "${route.path}" contains a query, fragment, or control character -- route paths are bare URL paths`)
+      }
       if (route.priority !== undefined && !/^(0?\.\d+|1(\.0+)?)$/.test(String(route.priority))) {
         errors.push(`routes[${i}].priority: "${route.priority}" is not a number between 0 and 1`)
       }
@@ -148,14 +223,30 @@ export function validateConfig(config) {
         errors.push(`routes[${i}].meta: must be an object like { title, description }`)
       }
     })
-    const seen = new Set()
+    // Collision guard. Comparing raw strings missed every class where two
+    // distinct paths resolve to ONE file on disk, and each class silently
+    // overwrote the other route's baked HTML:
+    //   /blog vs /blog/    -> path.join drops the trailing slash
+    //   //a   vs /a        -> path.join collapses the doubled slash
+    //   /cafe\u0301 vs /caf\u00e9 -> the same filename after NFC normalization
+    //   /Blog vs /blog     -> one file on a case-insensitive FS (macOS/Windows)
+    // The first three collide everywhere, so they are errors. The case-only
+    // class is legal on Linux, so it is a warning (see configKeyWarnings) --
+    // failing it here would reject a config that builds correctly for the
+    // author and only breaks after a deploy to a different platform.
+    const seen = new Map()
     config.routes.forEach((route, i) => {
-      if (route && typeof route === 'object' && typeof route.path === 'string') {
-        if (seen.has(route.path)) {
-          errors.push(`routes[${i}].path: duplicate path "${route.path}" (first seen earlier) -- every path must be unique`)
-        }
-        seen.add(route.path)
+      if (!route || typeof route !== 'object' || typeof route.path !== 'string') return
+      const key = routeDiskKey(route.path)
+      if (seen.has(key)) {
+        const first = seen.get(key)
+        const detail = first.path === route.path
+          ? `duplicate path "${route.path}" (first seen earlier)`
+          : `path "${route.path}" and "${first.path}" both write the same file (${key})`
+        errors.push(`routes[${i}].path: ${detail} -- every path must be unique`)
+        return
       }
+      seen.set(key, { path: route.path, index: i })
     })
   }
 

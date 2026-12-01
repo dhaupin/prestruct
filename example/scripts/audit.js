@@ -639,14 +639,24 @@ function isPrivateV6Literal(host) {
  * True when the host names a private, loopback, link-local, unique-local, or
  * otherwise non-public address. `host` is the URL parser's `hostname` (brackets
  * stripped) or any bare host string.
+ *
+ * Exported so the battery can drive the classifier directly: the guard used to
+ * be reachable only through `auditExternalLinks`, so a hole was only visible by
+ * building a whole dist tree and watching a socket open.
  */
-function isPrivateHostLiteral(host) {
+export function isPrivateHostLiteral(host) {
   // A trailing dot is the explicit-root FQDN spelling of the SAME host
   // (localhost. == localhost); the URL parser keeps it, so normalize it away
   // or every rule below is bypassable with one appended dot.
   const h = (host || '').replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
   if (!h) return false
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === 'metadata.google.internal') return true
+  // Loopback aliases that stock distros put in /etc/hosts (Debian/Ubuntu ship
+  // `ip6-localhost` and `ip6-loopback` next to `localhost`; RHEL/Fedora ship
+  // `localhost.localdomain`). These are not literals, so the numeric check
+  // below never sees them and the socket opens to 127.0.0.1 -- confirmed by a
+  // refused-connection (not a DNS failure) on this host.
+  if (LOOPBACK_ALIASES.has(h)) return true
   // A hostname (letters outside the numeric/hex alphabet) is not a private
   // literal; DNS-based rebinding is out of scope for a literal check.
   if (/^[0-9a-fx.]+$/.test(h)) {
@@ -654,6 +664,24 @@ function isPrivateHostLiteral(host) {
   }
   return isPrivateV6Literal(h)
 }
+
+// Hostnames that resolve to loopback without being IP literals. Kept as an
+// explicit list rather than a `localhost` suffix rule: `notlocalhost.com` is
+// a public site, and refusing public sites is its own bug.
+const LOOPBACK_ALIASES = new Set([
+  'localhost.localdomain',
+  'localhost4',
+  'localhost4.localdomain4',
+  'localhost6',
+  'localhost6.localdomain6',
+  'ip6-localhost',
+  'ip6-loopback',
+  'ip6-localnet',
+  'ip6-mcastprefix',
+  'ip6-allnodes',
+  'ip6-allrouters',
+  'ip6-allhosts',
+])
 
 const PRIVATE_HOST_REASON = 'names a private, loopback, link-local, or otherwise non-public address (SSRF guard)'
 
@@ -682,10 +710,35 @@ function collectExternalLinks({ outputDir, pages }) {
 // by hand keeps the guard on EVERY hop.
 const MAX_REDIRECTS = 5
 
-export async function headCheck(url) {
+/**
+ * HEAD-check one URL, following redirects manually and re-applying the private
+ * host policy on EVERY hop. Returns the problem string, or null when healthy.
+ *
+ * The guard applies to the URL it is HANDED as well as to each redirect. It
+ * was previously the caller's job (`auditExternalLinks` filtered before
+ * calling), which made this exported function a private-network fetcher for
+ * any other caller -- the battery itself points it at loopback deliberately,
+ * but a library consumer importing it did not get the policy the name implies.
+ *
+ * @param {string} url - absolute http(s) URL
+ * @param {{allowPrivateHosts?: boolean}} [opts] - test seam: permit a private
+ *   host on the FIRST hop only. Redirects are still refused, so a battery can
+ *   point this at a loopback fixture without the guard becoming optional.
+ * @returns {Promise<string|null>} problem description, or null when reachable
+ */
+export async function headCheck(url, { allowPrivateHosts = false } = {}) {
   const tryOnce = async (method) => {
     let current = url
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      let parsed = null
+      try { parsed = new URL(current) } catch { return 'invalid url (' + current + ')' }
+      // Hop 0 included: the caller's URL gets the same policy as a redirect.
+      // The `allowPrivateHosts` seam exists for the battery, which drives this
+      // against a loopback fixture; it does NOT relax redirect handling, so a
+      // test can never accidentally prove the redirect guard absent.
+      if (isPrivateHostLiteral(parsed.hostname) && !(hop === 0 && allowPrivateHosts)) {
+        return (hop === 0 ? 'refused: ' : 'redirect to private host ' + parsed.hostname + ': ') + PRIVATE_HOST_REASON
+      }
       const res = await fetch(current, {
         method,
         redirect: 'manual',

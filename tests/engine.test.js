@@ -167,10 +167,24 @@ describe('validateConfig', () => {
   it('accepts distinct route paths', () => {
     const { ok, errors } = validateConfig({
       siteUrl: 'https://x.com',
-      routes: [{ path: '/' }, { path: '/about' }, { path: '/about/' }],
+      routes: [{ path: '/' }, { path: '/about' }, { path: '/contact' }],
     })
     expect(ok).toBe(true)
-    expect(errors).toHaveLength(0) // trailing-slash variant is a distinct path
+    expect(errors).toHaveLength(0)
+  })
+
+  it('rejects a trailing-slash variant: it writes the SAME dist file', () => {
+    // This used to be accepted as "a distinct path". It is not distinct where
+    // it counts: path.join(dist, 'blog', 'index.html') and
+    // path.join(dist, 'blog/', 'index.html') are one file, so the second
+    // route silently overwrote the first route's baked HTML. Verified against
+    // the real write path -- the surviving <title> was the second route's.
+    const { ok, errors } = validateConfig({
+      siteUrl: 'https://x.com',
+      routes: [{ path: '/about' }, { path: '/about/' }],
+    })
+    expect(ok).toBe(false)
+    expect(errors.some(e => e.includes('both write the same file'))).toBe(true)
   })
 
   it('formats diagnostics with the prestruct prefix', () => {
