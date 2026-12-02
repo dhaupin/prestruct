@@ -3,7 +3,7 @@ version: 1.6.0
 permalink: /discussions/announcing-v1.6.0/
 layout: default
 title: "Announcing prestruct v1.6.0"
-description: "prestruct v1.6.0 - the correctness round: two formerly-buildable configs now fail validation, the audit grades across pages, and seven named SEO seams are implemented."
+description: "prestruct v1.6.0 - the correctness round: two formerly-buildable configs now fail validation, and the audit grades across pages."
 comments: false
 nav_order: 27
 ---
