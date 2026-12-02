@@ -1393,3 +1393,33 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
   clean (`FICTION SIGNATURES: PASS`), release-notes extraction non-empty.
 - **Not done, deliberately:** no tag, no npm publish, no promotion to `main`.
   The tag is the owner gate.
+
+## 2026-11-03 - the docs description pass (pre-adoption audit)
+
+- **The question.** Would adopting freestruct 1.5.0 red prestruct's docs build?
+  The new round adds site-level FAIL classes (duplicate `<title>`, duplicate
+  canonical, sitemap `<loc>` with no baked page, noindex page in the sitemap),
+  so the answer is worth having BEFORE the tag, not after a red build.
+- **The method, and why it beats guessing.** Ruby is absent here, so instead of
+  rebuilding the site I pulled the real `github-pages` artifact from the CI run
+  on `6adbc4b` (45 baked pages) and ran the staged 1.5.0 engine over it. A
+  source-level lint cannot see what Jekyll emits; the artifact can.
+- **Result: 0 failures.** No duplicate titles, no duplicate canonicals, no
+  sitemap/`<loc>` mismatch, no noindex leak. Adoption is safe on the FAIL axis.
+- **One real WARN the round adds.** Eight of nine release posts carried no
+  `description:`, so all eight fell back to the layout default and shipped one
+  identical meta description on eight URLs. Fixed: each post now carries a
+  description drawn from its own lede.
+- **My own error, caught by measuring.** Three of those descriptions landed at
+  167-171 chars, trading one duplicate WARN for three length WARNs (limit 165).
+  Trimmed to 128-144. The lesson is the same one the round is about: check the
+  baked output, not the source, and re-measure after the fix.
+- **Adoption verdict, re-measured on the rebuilt tree** (`acecf60`, 45 pages):
+  1.4.1 and 1.5.0 now report the identical 36 warnings, 0 failures - the two
+  engines are indistinguishable on this site. Adopting 1.5.0 adds the new
+  cross-page grading with no new noise.
+- **Still open on the FAIL axis, for the record:** two of the four new classes
+  are cross-page, so a *future* page could trip them. Nothing trips them today.
+- **Not done, deliberately:** prestruct still pins the lane at `cd2536b`, whose
+  `freestruct-version` default is `1.4.1`. Passing `freestruct-version: '1.5.0'`
+  must wait for the tag - the version does not exist on npm until then.
