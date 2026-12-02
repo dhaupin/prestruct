@@ -1,6 +1,6 @@
 {
   "name": "prestruct",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "AI-first SEO prerender for Vite + React apps. Drop in, config, build.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-03
+
+The correctness round. Two configs that used to build now fail validation, because both were silently shipping the wrong head: routes that resolve to one file, and a `siteUrl` carrying a query or fragment. The rest of the arc is the audit learning to see across pages instead of one at a time, the head seams the docs promised but never implemented, and five smaller classes where a green build hid a wrong result. Every fix is battery-pinned, and every new refusal is named in its entry so a cherry-picker can tell what will stop building.
+
+**Cherry-pickers must act on these.** `validate-config` refuses colliding routes (`/blog` vs `/blog/`, `//a` vs `/a`, an NFC/NFD pair) and a query-bearing `siteUrl`; `prerender` joins `siteUrl` differently, keeping a subdirectory prefix while dropping a query. A config-level `faqs` key is retired in favor of `route.meta.faqs`, and a site that set the old key shipped no FAQPage at all. Re-run `npm run validate` and `npm run build` after updating.
+
 ### Seven SEO seams the engine documented but did not implement
 
 Each of these was reachable from config, described in the docs, or named in an
