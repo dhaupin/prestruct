@@ -8,6 +8,161 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-03
+
+The correctness round. Two configs that used to build now fail validation, because both were silently shipping the wrong head: routes that resolve to one file, and a `siteUrl` carrying a query or fragment. The rest of the arc is the audit learning to see across pages instead of one at a time, the head seams the docs promised but never implemented, and five smaller classes where a green build hid a wrong result. Every fix is battery-pinned, and every new refusal is named in its entry so a cherry-picker can tell what will stop building.
+
+**Cherry-pickers must act on these.** `validate-config` refuses colliding routes (`/blog` vs `/blog/`, `//a` vs `/a`, an NFC/NFD pair) and a query-bearing `siteUrl`; `prerender` joins `siteUrl` differently, keeping a subdirectory prefix while dropping a query. A config-level `faqs` key is retired in favor of `route.meta.faqs`, and a site that set the old key shipped no FAQPage at all. Re-run `npm run validate` and `npm run build` after updating.
+
+### Seven SEO seams the engine documented but did not implement
+
+Each of these was reachable from config, described in the docs, or named in an
+audit message, and did none of what it said. They are fixed together because
+they share one failure shape: a green build that quietly ships the wrong head.
+
+- **`routes[].noindex` (#134).** A route can now stay out of search. The flag
+  writes the same robots directive the 404 carries and removes the route from
+  `sitemap.xml` and `llms.txt`, because a page told not to be indexed should not
+  be advertised by the two files whose job is to advertise routes. A route that
+  is not noindexed keeps whatever robots tag the shell ships. Cherry-pickers:
+  none, the flag is new and opt-in.
+- **`route.meta.faqs` (#140).** A `[{ q, a }]` list becomes a FAQPage node on
+  that route. The config-level `faqs` key is retired: it had no reader, so a
+  host that set it shipped no FAQPage at all, and a site-wide FAQPage claims
+  every page asks the same questions. Setting it now warns with the replacement
+  seam. Cherry-pickers: move `faqs` from the config root to the route's `meta`.
+- **The AEO robots preset states a site-wide policy (#142).** `robots: { aeo }`
+  wrote eleven named groups and no catch-all, which reads as though every
+  unlisted crawler had been considered and excluded. It now ends with
+  `User-agent: *` / `Allow: /` - what an unlisted crawler already got, so no
+  bot's behavior changes - and `aeo.extra` appends host rules after the preset.
+- **JSON-LD identity nodes carry ids, logo, sameAs, and an author (#141).** The
+  defaults block emitted an Organization and a WebSite with no `@id`, so a
+  route's own nodes could not reference them across the separate script blocks,
+  and `author` never became an entity. Both nodes now carry stable ids, a
+  `Person` node is emitted for the author, and the new `org: { logo, sameAs }`
+  config key fills the two fields the Organization rich result wants.
+- **The auto BreadcrumbList names pages that exist (#139).** Three defects in
+  one trail: it rebuilt each crumb from bare segments, dropping the trailing
+  slash a directory-served host answers on, so every crumb 308'd to the URL it
+  had just named; it assumed every segment was a page, so `/chapters/keystones/`
+  got a crumb to a `/chapters` the build never wrote; and its tail used
+  `meta.title`, which carries the wordmark. It now keeps the served slash, skips
+  segments that are not in the route set, and uses `meta.crumbName` (falling
+  back to the humanized segment).
+- **`route.meta.ogType` (#138).** `og:type` was hardcoded to `website`, so an
+  article unfurled as the root of a site. A route can now override it, and the
+  audit warns when a page ships Article/BlogPosting schema while the head says
+  `website`.
+- **The SSR loading verb is ready for vite 9 (#135).** `ssrLoadModule` is on
+  vite's planned-deprecation path; its replacement is `@experimental` in vite 8
+  and absent in vite 5. `resolveSsrLoader` keeps vite 5-8 on the stable verb and
+  switches to the ModuleRunner only once vite removes `ssrLoadModule`, so
+  nothing moves today and the ceiling move is not a discovery. The build log
+  names the path in use.
+
+
+### The audit could not see a site-wide duplicate, and it advertised 404s
+
+The audit graded one page at a time. Every class it owned was a property of a
+single baked head, so the failures that only exist BETWEEN pages were invisible:
+three pages shipping one `<title>`, four shipping one description, two claiming
+one canonical. Measured before the fix: a fixture with three pages sharing a
+title, a sitemap `<loc>` pointing at a page that was never baked, and a noindex
+page listed in the sitemap produced **0 failures**. The site could not rank and
+the audit called it clean.
+
+Four site-level checks now ride the same report:
+
+- **The same `<title>` on more than one page is a FAIL.** Google picks one and
+  suppresses the rest; a page that cannot be shown is a lost page. One finding
+  per collision, naming every page that carried it.
+- **The same canonical claimed by more than one page is a FAIL.** Two URLs
+  asserting one identity means one gets deindexed.
+- **The same meta description is a WARN, not a FAIL.** Google rewrites snippets
+  from page content and applies no suppression penalty, so failing it would
+  claim a harm that does not exist. Report-grade copy advice.
+- **Every sitemap `<loc>` must resolve to a page this build baked, or it FAILs.**
+  The sitemap is a promise to the crawler; a `<loc>` with no file behind it is a
+  404 we invited. Pretty URLs resolve through the directory index, and the
+  `<loc>` text is XML-decoded first (a route carrying `&` is advertised as
+  `&amp;`, and resolving the escaped form would look for a literal `a&amp;b`).
+  A noindex page listed in the sitemap is a WARN: the sitemap says "index this",
+  the page says "do not".
+- **`og:url` disagreeing with the canonical is a WARN.** The social card and the
+  search result advertise different addresses.
+
+Seven fixtures prove each one bites, and the live 11-page example site still
+audits 0 failures / 0 warnings.
+
+### The audit graded tag SHAPE but never resolved it against the baked tree
+
+Four more head-level properties were ungraded, and the gap was not theoretical.
+Measured before the fix: a page whose canonical pointed at
+`https://prestruct.creadev.org/does-not-exist` - a route that was never baked -
+produced **0 failures**. It was unique, absolute and well-formed, so every
+existing check passed it. The duplicate-canonical check structurally cannot see
+this case: a unique-but-wrong canonical collides with nothing. The page would
+have told Google to index a 404 in place of itself.
+
+Four checks now ride the same report:
+
+- **A canonical must name a page this build baked, or it FAILs.** Resolved
+  through the same `urlToDisk`/`sitemapLocToPage` pair the sitemap `<loc>` check
+  already uses, so site-local URL handling stays in one place. A cross-origin
+  canonical is not ours to verify and is left alone.
+- **Missing `<html lang>` is a FAIL.** Screen readers pick a voice from it and
+  crawlers scope language signals with it, so an unset lang is a real defect
+  rather than a cosmetic omission. A malformed tag (`lang="english!!!"`) is a
+  WARN: the attribute is there, it just is not well-formed.
+- **Missing viewport meta is a FAIL.** Without it a mobile browser lays the page
+  out at desktop width and scales down. A viewport carrying `user-scalable=no`
+  or a `maximum-scale` under 5 is a WARN, because it blocks pinch-zoom.
+- **An hreflang alternate must resolve to a baked page, or it FAILs.** An
+  alternate pointing at a 404 tells Google the translation does not exist. A set
+  with no `x-default` is a WARN: unmatched locales get no fallback.
+
+Six fixtures prove each one bites, and the live 11-page example site still
+audits 0 failures / 0 warnings.
+
+### Fixed: the npm parity gate had no teeth (it passed with the link deleted)
+
+The gate claimed to prove every surface advertises the package on npm, but it
+asked only whether *any* of several surfaces carried a link
+(`hits.length > 0`). A footer rewrite or a rebrand sweep that drops the link
+from the docs layout left the test green, because a nav file still had one.
+Measured, not assumed: deleting the npm link from `docs/_layouts/default.html`
+and rerunning the old gate gave 3 pass, 0 fail.
+
+The gate is now one predicate over an explicit `REQUIRED` list, so each named
+surface is checked on its own, and it resolves all three lawful link shapes to
+their real source of truth: the literal URL, `{ site.npm_url }` against
+`docs/_config.yml`, and `{ site.title }` against the docs title. A templated
+link is only accepted while the value it interpolates names the package.
+Two mutation tests prove it bites: a stripped surface is refused, and a link
+naming another package is refused.
+
+Measured after the change: clean tree 6 pass / 0 fail, and the same deleted-link
+fixture now gives 2 fail. prestruct runs vitest rather than node:test, so this gate is written in the vitest dialect; same predicate, same bite.
+
+### 2026-11-14 - the npm package link joins every surface (parity pass)
+
+The package was on npm but the docs footer and nav never linked it. Both now carry the npm link (the footer line mirrors eyestruct/freestruct; the nav gains npm + GitHub under Project). A new `tests/npm-parity.test.mjs` proves the docs and landing surfaces link the published `package.json` name, so a rename or a dropped surface reds instead of shipping a package nobody can find. No version bump.
+
+### 2026-11-03 - the collision guard, the base-url seam, and three hardening fixes
+
+Five classes where the engine did the wrong thing silently. Each was reproduced through the real CLI before it was fixed, and each fix carries a test that fails without it.
+
+**Cherry-pickers must act on two of these.** `init/scripts/validate-config.js` now REFUSES two configs that used to build: two routes that resolve to one file (`/blog` and `/blog/`, `//a` and `/a`, an NFC/NFD pair), and a `siteUrl` carrying a query or fragment. `init/scripts/prerender.js` changes how `siteUrl` is joined, so a host whose `siteUrl` ends in a subdirectory keeps its prefix while one carrying `?` or `#` stops corrupting every canonical. Re-run `npm run validate` and `npm run build` after updating.
+
+- **Two routes could silently overwrite one page.** Routes were compared as raw strings, so `/blog` and `/blog/` are different strings that `path.join` writes to one file, and the second page won. The same held for `//a` vs `/a` and for an NFC/NFD pair. These collide on every platform, so they are errors, keyed on a disk identity rather than the string. The case-only class (`/Blog` vs `/blog`) is legal on Linux and fatal on macOS/Windows, so it warns: failing it would reject a config that builds correctly for the machine it was written on.
+- **A `siteUrl` carrying a query or fragment corrupted every canonical.** `https://e.test/?x=1` joined with `/about` is the home page with a junk query, not `/about`, so every route on such a site claimed the same canonical. `baseUrlOf()` drops the query and fragment and keeps the path, so a subdirectory install (`https://e.test/sub/`) still resolves under its prefix. `validateConfig` now rejects the shape outright rather than silently repairing it.
+- **A malformed cache file crashed with a message naming neither the cache nor the file.** `readCache` returned any parsed JSON, so a cache holding an array or a string moved the crash downstream to `Object.keys()`. It now refuses the shape where it is read.
+- **`llms.txt` interpolated titles as inline markdown.** A page title of `[Docs](https://evil.test)` shipped a live off-site link into a file meant to describe this site. `mdInline()` escapes only the characters that can forge structure.
+- **The SSRF guard was literal-only.** `localhost.localdomain` and `ip6-localhost` opened sockets. Both are loopback aliases and are now refused, and `headCheck()` guards hop 0 as well as every redirect hop.
+
+Battery 438 -> 466 across 24 files; `npm run gate` clean; the example builds 10/10 pages.
+
 ## [1.5.1] - 2026-11-13
 
 ### 2026-11-13 - the pack rides the published tarball (poststruct#79)

@@ -3,6 +3,7 @@ version: 1.0.0
 permalink: /discussions/announcing-v1.0.0/
 layout: default
 title: "Announcing prestruct v1.0.0"
+description: "prestruct v1.0.0 - the first stable release of the build-time SEO prerender tool for Vite + React apps."
 comments: false
 nav_order: 21
 ---

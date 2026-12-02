@@ -113,6 +113,31 @@ function urlToDisk(urlValue, { outputDir, config }) {
   return null
 }
 
+/**
+ * Resolve a sitemap <loc> to the page FILE this build baked, or null when the
+ * URL is not site-local. Pretty URLs resolve through the same route model the
+ * link checker owns: directory index first, then the .html sibling. A bare
+ * directory that exists but holds no index is NOT a page - the crawler would
+ * get a 404 (or a directory listing) from a URL we advertised.
+ */
+function sitemapLocToPage(loc, { outputDir, config }) {
+  const base = urlToDisk(loc, { outputDir, config })
+  if (base === null) return null
+  const candidates = [
+    path.join(base, 'index.html'),
+    path.join(base, 'index.htm'),
+    base + '.html',
+    base + '.htm',
+    base,
+  ]
+  for (const c of candidates) {
+    try {
+      if (statSync(c).isFile()) return c
+    } catch (e) { /* not this one */ }
+  }
+  return null
+}
+
 // ---------- the audit ----------
 
 /**
@@ -126,6 +151,8 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
   const warns = []
   const fail = (page, msg) => fails.push({ page, msg })
   const warn = (page, msg) => warns.push({ page, msg })
+  // Site-wide findings that would otherwise repeat once per page.
+  const robotsMissingImagePreview = []
 
   // File-at-path hardening (freestruct Pass 26.13 shape): a file at the
   // outputDir path passes existsSync, and walkHtml's readdirSync would
@@ -138,6 +165,15 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
 
   const pages = walkHtml(outputDir)
   let sitemapLocs = 0
+  // Cross-page accumulators. A per-page loop cannot see that two DIFFERENT
+  // files shipped the same <title> or description, which is the duplicate-
+  // content class a site-wide audit exists to catch (Google picks one and
+  // suppresses the rest). Keyed by the normalised text, valued by the page
+  // labels that carried it, so the finding names every offender.
+  const titleOwners = new Map()
+  const descOwners = new Map()
+  const canonicalOwners = new Map()
+  const noindexPages = new Set()
 
   for (const filePath of pages) {
     let rel
@@ -154,23 +190,109 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
       continue
     }
 
+    // <html lang> is outside the head slice, so it is read from the full
+    // document. A missing lang is a FAIL: screen readers pick a voice from it
+    // and crawlers use it to scope language signals, so an unset lang is not
+    // a cosmetic omission. An invalid tag is a WARN - the attribute exists,
+    // it just may not parse as a well-formed BCP-47 primary subtag.
+    const langMatch = html.match(/<html[^>]*\slang\s*=\s*["']([^"']*)["']/i)
+    if (!langMatch || !langMatch[1].trim()) fail(label, 'missing <html lang> (screen readers and crawlers both read it)')
+    else if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(langMatch[1].trim())) {
+      warn(label, 'html lang "' + langMatch[1].trim() + '" is not a well-formed language tag')
+    }
+
+    // viewport: without it a mobile browser lays the page out at desktop width
+    // and scales down, which is a real usability failure rather than a taste
+    // call. Absent is a FAIL; a viewport that sets user-scalable=no or a
+    // maximum-scale below 5 blocks pinch-zoom (an accessibility regression).
+    const viewport = grabMeta(head, 'name', 'viewport')
+    if (!viewport) fail(label, 'missing viewport meta (mobile renders at desktop width)')
+    else if (/user-scalable\s*=\s*no/i.test(viewport) || /maximum-scale\s*=\s*([0-4](\.\d+)?)/i.test(viewport)) {
+      warn(label, 'viewport blocks pinch-zoom: ' + viewport)
+    }
+
+    // hreflang alternates: prerender emits them from config, so the audit
+    // grades the emitted set. Each href must resolve to a baked page (an
+    // alternate pointing at a 404 tells Google the translation does not
+    // exist) and each tag must be a plausible language tag. A set without an
+    // x-default is a WARN: it leaves crawlers no fallback for unmatched
+    // locales.
+    const altTags = [...head.matchAll(/<link[^>]+rel=["']alternate["'][^>]*>/gi)].map(m => m[0])
+    if (altTags.length) {
+      let sawDefault = false
+      for (const tag of altTags) {
+        const hl = (tag.match(/hreflang\s*=\s*["']([^"']*)["']/i) || [])[1]
+        const href = (tag.match(/href\s*=\s*["']([^"']*)["']/i) || [])[1]
+        if (!hl) { warn(label, 'alternate link without hreflang'); continue }
+        if (/^x-default$/i.test(hl)) sawDefault = true
+        else if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(hl)) {
+          warn(label, 'hreflang "' + hl + '" is not a well-formed language tag')
+        }
+        if (href && /^https?:\/\//i.test(href)) {
+          const altPage = sitemapLocToPage(href, { outputDir, config })
+          if (altPage === null && urlToDisk(href, { outputDir, config }) !== null) {
+            fail(label, 'hreflang ' + hl + ' points at ' + href + ' which this build never baked')
+          }
+        }
+      }
+      if (!sawDefault) warn(label, 'hreflang set has no x-default fallback')
+    }
+
     const titleMatch = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
     if (!titleMatch || !titleMatch[1].trim()) fail(label, 'missing <title>')
     else {
-      const t = stripTags(titleMatch[1]).length
+      const titleText = stripTags(titleMatch[1]).replace(/\s+/g, ' ').trim()
+      const t = titleText.length
       if (t > 65) warn(label, 'title ' + t + ' chars (> 65, may truncate)')
       if (t < 10) warn(label, 'title ' + t + ' chars (suspiciously short)')
+      if (titleText) {
+        if (!titleOwners.has(titleText)) titleOwners.set(titleText, [])
+        titleOwners.get(titleText).push(label)
+      }
     }
 
     const desc = grabMeta(head, 'name', 'description')
     if (!desc) fail(label, 'missing meta description')
-    else if (desc.length < 70 || desc.length > 165) {
-      warn(label, 'description ' + desc.length + ' chars (outside 70-165, may truncate)')
+    else {
+      const descText = stripTags(desc).replace(/\s+/g, ' ').trim()
+      if (desc.length < 70 || desc.length > 165) {
+        warn(label, 'description ' + desc.length + ' chars (outside 70-165, may truncate)')
+      }
+      if (descText) {
+        if (!descOwners.has(descText)) descOwners.set(descText, [])
+        descOwners.get(descText).push(label)
+      }
     }
 
     const canonical = grabCanonical(head)
     if (!canonical || canonical === '') fail(label, 'missing canonical link')
-    else if (!/^https?:\/\//i.test(canonical)) fail(label, 'canonical not absolute: ' + canonical)
+    else {
+      if (!/^https?:\/\//i.test(canonical)) fail(label, 'canonical not absolute: ' + canonical)
+      const canonKey = canonical.replace(/\/$/, '')
+      if (!canonicalOwners.has(canonKey)) canonicalOwners.set(canonKey, [])
+      canonicalOwners.get(canonKey).push(label)
+      if (/noindex/i.test(grabMeta(head, 'name', 'robots') || '')) noindexPages.add(canonKey)
+      // og:url must agree with the canonical: two different URLs for one
+      // page splits its signals (the social card and the search result
+      // advertise different addresses).
+      const ogUrl = grabMeta(head, 'property', 'og:url')
+      if (ogUrl && ogUrl.replace(/\/$/, '') !== canonKey) {
+        warn(label, 'og:url (' + ogUrl + ') does not match the canonical (' + canonical + ')')
+      }
+      // A canonical must name a page this build baked. It is the URL a
+      // crawler is told to index INSTEAD of this one, so pointing it at a
+      // path that was never baked (a typo, a renamed route, a copy-pasted
+      // canonical) silently asks Google to index a 404 and deindexes the
+      // real page. The duplicate check cannot see this: a unique-but-wrong
+      // canonical collides with nothing. Resolved through the same
+      // urlToDisk/sitemapLocToPage pair the sitemap check uses.
+      if (/^https?:\/\//i.test(canonical)) {
+        const canonPage = sitemapLocToPage(canonical, { outputDir, config })
+        if (canonPage === null && urlToDisk(canonical, { outputDir, config }) !== null) {
+          fail(label, 'canonical ' + canonical + ' names no page this build baked')
+        }
+      }
+    }
 
     // Duplicate tags ride the FAIL class: missing-only injection never adds
     // a tag the page already carries, so any duplicate in a baked head is a
@@ -221,7 +343,16 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     }
 
     const ldBlocks = [...html.matchAll(/<script type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
-    if (!ldBlocks.length) warn(label, 'no JSON-LD structured data (faqs or buildJsonLd supply it)')
+    // #140: the old message named the config-level `faqs` key, which is retired
+    // (it never had a reader), and the check itself was unreachable whenever
+    // jsonLdDefaults was on -- which is the default -- because the engine's own
+    // Organization/WebSite block always satisfied `ldBlocks.length`. The
+    // warning now points at the seams that exist and only fires when the page
+    // ships no route-scoped node of its own.
+    if (!ldBlocks.length) warn(label, 'no JSON-LD structured data (route.meta.jsonLd or route.meta.faqs supply it)')
+    // Collected across every block on the page: the og:type cross-check below
+    // needs to know what the page says it IS, not just that it has schema.
+    const jsonLdTypes = new Set()
     for (const block of ldBlocks) {
       let parsed
       try { parsed = JSON.parse(block[1]) } catch (e) {
@@ -233,6 +364,7 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
         if (!node || typeof node !== 'object') continue
         if (!node['@type']) { warn(label, 'JSON-LD node without @type'); continue }
         const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']]
+        for (const t of types) if (typeof t === 'string') jsonLdTypes.add(t)
         if (types.includes('LocalBusiness')) {
           const missing = LB_RECOMMENDED.filter(f => !(f in node))
           if (missing.length) warn(label, 'LocalBusiness missing recommended: ' + missing.join(', '))
@@ -252,9 +384,69 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     const h1Texts = h1s.map(m => stripTags(m[1])).filter(Boolean)
     if (!h1Texts.length) warn(label, 'no non-empty <h1>')
     else if (h1Texts.length > 1) warn(label, h1Texts.length + ' <h1> elements (prefer one)')
+
+    // og:type vs the page's own schema (#138): a page whose JSON-LD says it is
+    // an Article/BlogPosting/DefinedTerm while the head says `og:type: website`
+    // unfurls as the root of a site rather than as the record it is. WARN, not
+    // FAIL: og:type is a valid choice the engine cannot overrule (a landing
+    // page legitimately carries Article nodes for its cards), so this reports
+    // the mismatch for the host to judge instead of guessing.
+    const ogType = grabMeta(head, 'property', 'og:type')
+    if (ogType === 'website') {
+      const recordTypes = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'DefinedTerm', 'Product', 'Recipe', 'Event']
+      const claimed = recordTypes.filter(t => jsonLdTypes.has(t))
+      if (claimed.length) {
+        warn(label, 'og:type is "website" but the page ships ' + claimed.join('/') + ' schema - set route.meta.ogType so the unfurl matches the page')
+      }
+    }
+
+    // robots meta completeness (#142): Google reads max-image-preview:large to
+    // decide whether a page may show a full-size thumbnail in Discover and
+    // mobile results. The engine preserves whatever robots tag the shell
+    // carries rather than writing one, so this is opt-in per host and most
+    // hosts have not read the note. Reported once for the SITE, not once per
+    // page: the shell writes the same tag everywhere, so a per-page row would
+    // be the same sentence ten times and would bury the findings that differ.
+    const robotsMeta = grabMeta(head, 'name', 'robots')
+    if (robotsMeta && !/max-image-preview/i.test(robotsMeta)) {
+      robotsMissingImagePreview.push(label)
+    }
+  }
+
+  // ---------- cross-page duplicates ----------
+  // Duplicate <title> and duplicate canonical are FAIL: the first suppresses
+  // every page but one from the results, the second deindexes a URL outright.
+  // A duplicate description is a WARN - Google rewrites snippets from page
+  // content and applies no suppression penalty, so failing it would claim a
+  // harm that does not exist. Reported once per duplicated value, naming every
+  // page that carried it, so a 200-page site gets one line per collision
+  // rather than N-1 lines of noise.
+  for (const [text, owners] of titleOwners) {
+    if (owners.length > 1) {
+      fail(owners.join(' + '), 'the same <title> ("' + text.slice(0, 60) + '") ships on ' + owners.length + ' pages')
+    }
+  }
+  for (const [text, owners] of descOwners) {
+    if (owners.length > 1) {
+      warn(owners.join(' + '), 'the same meta description ("' + text.slice(0, 60) + '") ships on ' + owners.length + ' pages')
+    }
+  }
+  for (const [url, owners] of canonicalOwners) {
+    if (owners.length > 1) {
+      fail(owners.join(' + '), 'the same canonical (' + url + ') is claimed by ' + owners.length + ' pages - only one can be indexed')
+    }
   }
 
   // ---------- site-level artifacts ----------
+
+  // #142: the max-image-preview gap is one fact about the shell, so it gets
+  // one row naming every page it affects (capped, like the duplicate rows).
+  if (robotsMissingImagePreview.length) {
+    const shown = robotsMissingImagePreview.slice(0, 5).join(', ')
+    const more = robotsMissingImagePreview.length > 5 ? ' +' + (robotsMissingImagePreview.length - 5) + ' more' : ''
+    warn(robotsMissingImagePreview.join(' + '),
+      'robots meta omits max-image-preview:large on ' + robotsMissingImagePreview.length + ' page(s) (' + shown + more + ') - large thumbnails are opt-in for Discover and mobile results')
+  }
 
   const sitemapPath = path.join(outputDir, 'sitemap.xml')
   if (!existsSync(sitemapPath)) {
@@ -264,6 +456,32 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     sitemapLocs = (s.match(/<loc>/g) || []).length
     if (sitemapLocs === 0) fail('sitemap.xml', 'no <loc> entries')
     if (!s.includes('<lastmod>')) warn('sitemap.xml', 'no <lastmod> dates (engine runs always add them; hand-stripped?)')
+
+    // Every advertised URL must be a page this build actually baked. The
+    // sitemap is a promise to the crawler; a <loc> with no file behind it is
+    // a 404 we invited. Resolved through the same urlToDisk the og:image
+    // check uses, so baseurl and absolute-URL handling stay in one place.
+    for (const m of s.matchAll(/<loc>([\s\S]*?)<\/loc>/gi)) {
+      // <loc> is XML, so a literal '&' arrives as '&amp;' (the sitemap
+      // writer escapes it). Resolving the escaped form would look for a file
+      // literally named 'a&amp;b'. Decode before touching the disk.
+      const loc = m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim()
+      if (!loc) continue
+      const page = sitemapLocToPage(loc, { outputDir, config })
+      // A cross-origin or unparseable loc is not ours to verify on disk.
+      if (page === null && urlToDisk(loc, { outputDir, config }) === null) continue
+      const locKey = loc.replace(/\/$/, '')
+      if (page === null) {
+        fail('sitemap.xml', 'lists ' + loc + ' but no page was baked at that path')
+        continue
+      }
+      // Advertising a noindex page is a contradiction: the sitemap says
+      // "index this", the page says "do not". Crawlers resolve it as a
+      // warning against the site and may drop the URL entirely.
+      if (noindexPages.has(locKey)) {
+        warn('sitemap.xml', 'lists ' + loc + ' but that page ships a noindex robots directive')
+      }
+    }
   }
 
   // robots.txt ships only when config.robots is opted in -- the author's own
@@ -421,14 +639,24 @@ function isPrivateV6Literal(host) {
  * True when the host names a private, loopback, link-local, unique-local, or
  * otherwise non-public address. `host` is the URL parser's `hostname` (brackets
  * stripped) or any bare host string.
+ *
+ * Exported so the battery can drive the classifier directly: the guard used to
+ * be reachable only through `auditExternalLinks`, so a hole was only visible by
+ * building a whole dist tree and watching a socket open.
  */
-function isPrivateHostLiteral(host) {
+export function isPrivateHostLiteral(host) {
   // A trailing dot is the explicit-root FQDN spelling of the SAME host
   // (localhost. == localhost); the URL parser keeps it, so normalize it away
   // or every rule below is bypassable with one appended dot.
   const h = (host || '').replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
   if (!h) return false
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === 'metadata.google.internal') return true
+  // Loopback aliases that stock distros put in /etc/hosts (Debian/Ubuntu ship
+  // `ip6-localhost` and `ip6-loopback` next to `localhost`; RHEL/Fedora ship
+  // `localhost.localdomain`). These are not literals, so the numeric check
+  // below never sees them and the socket opens to 127.0.0.1 -- confirmed by a
+  // refused-connection (not a DNS failure) on this host.
+  if (LOOPBACK_ALIASES.has(h)) return true
   // A hostname (letters outside the numeric/hex alphabet) is not a private
   // literal; DNS-based rebinding is out of scope for a literal check.
   if (/^[0-9a-fx.]+$/.test(h)) {
@@ -436,6 +664,24 @@ function isPrivateHostLiteral(host) {
   }
   return isPrivateV6Literal(h)
 }
+
+// Hostnames that resolve to loopback without being IP literals. Kept as an
+// explicit list rather than a `localhost` suffix rule: `notlocalhost.com` is
+// a public site, and refusing public sites is its own bug.
+const LOOPBACK_ALIASES = new Set([
+  'localhost.localdomain',
+  'localhost4',
+  'localhost4.localdomain4',
+  'localhost6',
+  'localhost6.localdomain6',
+  'ip6-localhost',
+  'ip6-loopback',
+  'ip6-localnet',
+  'ip6-mcastprefix',
+  'ip6-allnodes',
+  'ip6-allrouters',
+  'ip6-allhosts',
+])
 
 const PRIVATE_HOST_REASON = 'names a private, loopback, link-local, or otherwise non-public address (SSRF guard)'
 
@@ -464,10 +710,35 @@ function collectExternalLinks({ outputDir, pages }) {
 // by hand keeps the guard on EVERY hop.
 const MAX_REDIRECTS = 5
 
-export async function headCheck(url) {
+/**
+ * HEAD-check one URL, following redirects manually and re-applying the private
+ * host policy on EVERY hop. Returns the problem string, or null when healthy.
+ *
+ * The guard applies to the URL it is HANDED as well as to each redirect. It
+ * was previously the caller's job (`auditExternalLinks` filtered before
+ * calling), which made this exported function a private-network fetcher for
+ * any other caller -- the battery itself points it at loopback deliberately,
+ * but a library consumer importing it did not get the policy the name implies.
+ *
+ * @param {string} url - absolute http(s) URL
+ * @param {{allowPrivateHosts?: boolean}} [opts] - test seam: permit a private
+ *   host on the FIRST hop only. Redirects are still refused, so a battery can
+ *   point this at a loopback fixture without the guard becoming optional.
+ * @returns {Promise<string|null>} problem description, or null when reachable
+ */
+export async function headCheck(url, { allowPrivateHosts = false } = {}) {
   const tryOnce = async (method) => {
     let current = url
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      let parsed = null
+      try { parsed = new URL(current) } catch { return 'invalid url (' + current + ')' }
+      // Hop 0 included: the caller's URL gets the same policy as a redirect.
+      // The `allowPrivateHosts` seam exists for the battery, which drives this
+      // against a loopback fixture; it does NOT relax redirect handling, so a
+      // test can never accidentally prove the redirect guard absent.
+      if (isPrivateHostLiteral(parsed.hostname) && !(hop === 0 && allowPrivateHosts)) {
+        return (hop === 0 ? 'refused: ' : 'redirect to private host ' + parsed.hostname + ': ') + PRIVATE_HOST_REASON
+      }
       const res = await fetch(current, {
         method,
         redirect: 'manual',

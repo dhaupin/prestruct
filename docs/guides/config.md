@@ -92,15 +92,66 @@ Each route in the `routes` array supports:
   path: '/about/',                    // Route path (required, must start with /; unique)
   priority: '0.8',                    // Sitemap priority, number or string, 0-1 (default 0.5)
   changefreq: 'monthly',              // Options: daily, weekly, monthly, yearly (default monthly)
+  noindex: false,                     // Optional: keep this route out of search (default false)
   meta: {
     title: 'About | Example',         // Page title
     description: 'About page desc',   // Meta description
+    crumbName: 'About us',            // Optional: breadcrumb label for this page (defaults to the humanized path segment)
+    ogType: 'article',                // Optional: override the site-wide og:type for this route
     ogImage: '/about-og.jpg',         // Optional: override config.ogImage for this route (string or object, same shapes as config.ogImage)
+    faqs: [                           // Optional: FAQPage schema for this route only
+      { q: 'Does it work?', a: 'Yes.' },
+    ],
+    jsonLd: { '@type': 'Article' },   // Optional: any extra schema.org node for this route
   }
 }
 ```
 
-`meta.title` and `meta.description` land in every route's baked HTML (title, description, OG, and Twitter tags) and are re-applied on SPA navigation by `usePageMeta`. There are no per-route `noindex` or `canonical` overrides: 404 pages carry noindex automatically, and canonical URLs are derived from `siteUrl` + the route path.
+`meta.title` and `meta.description` land in every route's baked HTML (title, description, OG, and Twitter tags) and are re-applied on SPA navigation by `usePageMeta`. Canonical URLs are derived from `siteUrl` + the route path, and 404 pages carry noindex automatically.
+
+### noindex
+
+`noindex: true` writes the same robots directive the 404 page carries and removes the route from `sitemap.xml` and `llms.txt`. A route that is told to stay out of search should not be advertised by the two files whose job is to advertise routes. Both spellings work: `noindex` at the route level or inside `meta`.
+
+```js
+{ path: '/ops', noindex: true, meta: { title: 'Operator console' } }
+```
+
+A route that is not noindexed keeps whatever robots tag your shell ships, so an author-written `<meta name="robots">` is never overwritten.
+
+### ogType
+
+`og:type` is `website` site-wide, which is right for a landing page and wrong for a page that is one record. Set `meta.ogType` on those routes:
+
+```js
+{ path: '/blog/post', meta: { ogType: 'article', title: 'Post' } }
+```
+
+Only the `og:` property changes. The `article:*` companions (`article:published_time`, `article:author`) stay yours to supply through `meta.jsonLd` or your shell, because a half-populated article block is worse than a bare type.
+
+### faqs
+
+`meta.faqs` emits a `FAQPage` node on that route only. This is deliberately per-route: a site-wide FAQPage claims every page asks the same questions, which is why the old config-level `faqs` key is retired and now warns at load time.
+
+```js
+{
+  path: '/what',
+  meta: {
+    title: 'What it does',
+    faqs: [
+      { q: 'How do I add a new route?', a: 'Add it to routes in ssr.config.js.' },
+    ],
+  },
+}
+```
+
+Each entry needs both `q` and `a`. An entry missing either half is dropped, because a `Question` with no `acceptedAnswer` is invalid schema.
+
+### crumbName
+
+When `breadcrumb: true` is set, the engine builds a `BreadcrumbList` per route. The tail item uses `meta.crumbName`; without it the humanized last path segment is used. The trail never uses `meta.title`, because the document title carries your wordmark.
+
+Intermediate segments that are not themselves routes are skipped, so the trail never links a page your build does not serve. A path served with a trailing slash keeps it in the trail.
 
 ### ogImage: string or object
 
@@ -272,6 +323,10 @@ robots: true,                       // minimal block + Sitemap pointer
 //   sitemap: true,                  // default true; append Sitemap: line
 // }
 // robots: { aeo: true },            // AI-crawler preset (see below)
+// robots: {
+//   aeo: true,
+//   extra: ['User-agent: BadBot', 'Disallow: /'],  // appended after the preset
+// }
 ```
 
 When enabled, prerender writes `dist/robots.txt` after `sitemap.xml` so the `Sitemap:` pointer always references a fresh file.
@@ -283,7 +338,20 @@ When enabled, prerender writes `dist/robots.txt` after `sitemap.xml` so the `Sit
 - Allowed by default: `OAI-SearchBot` (ChatGPT search), `PerplexityBot`, `Claude-SearchBot`, `Applebot` (Siri/Spotlight), `Googlebot`, `Bingbot`
 - Blocked by default: `GPTBot` (OpenAI training), `ClaudeBot` (Anthropic training), `Google-Extended` (Gemini/Vertex grounding), `Applebot-Extended` (Apple training), `CCBot` (Common Crawl)
 
-Search eligibility and training/data-use preference are separate decisions; `aeo: { aiBots: 'allow' }` flips the training group to `Allow`. The Sitemap pointer is appended as usual. This preset only writes crawler instructions: it cannot guarantee any answer engine will cite your pages, and it is not access control. See the [SEO guide](/prestruct/guides/seo) for what these tokens do and do not affect.
+Search eligibility and training/data-use preference are separate decisions; `aeo: { aiBots: 'allow' }` flips the training group to `Allow`.
+
+After the named groups the preset writes one catch-all group, `User-agent: *` with `Allow: /`. Without it the file listed eleven bots and never stated a site-wide policy, which reads as though every unlisted crawler had been considered and excluded. `Allow: /` is what an unlisted crawler already got by default, so no bot's behavior changes; the file now says what it means.
+
+`aeo.extra` appends your own rules after the preset, so you can keep the preset and still add a group. Non-string and blank entries are dropped:
+
+```js
+robots: {
+  aeo: true,
+  extra: ['User-agent: BadBot', 'Disallow: /'],
+},
+```
+
+The Sitemap pointer is appended last. This preset only writes crawler instructions: it cannot guarantee any answer engine will cite your pages, and it is not access control. See the [SEO guide](/prestruct/guides/seo) for what these tokens do and do not affect.
 
 ## Cache stats (build telemetry)
 
@@ -367,7 +435,9 @@ Every option below is optional, missing-only, and config-gated: a host that sets
 
 - `jsonLdDefaults` (default on) - without `buildJsonLd`, the engine emits Organization + WebSite built from `siteName`/`siteUrl`/`author`. Set `jsonLdDefaults: false` to skip.
 - `route.jsonLd` (object or array) - per-route schema nodes shipped only on that page (a FAQPage belongs on the FAQ page, not site-wide). Rebuild-safe: the block is replaced, never stacked.
-- `breadcrumb: true` - auto BreadcrumbList built from each route's own path (site root -> segments -> the page's title). Missing-only: a route that carries its own `route.jsonLd` BreadcrumbList is left alone, and the home route ships none (a one-item trail is not a breadcrumb). Unlike `buildJsonLd`, this is per-route because the engine knows the route path at injection time.
+- `route.meta.faqs` - `[{ q, a }]` becomes a FAQPage node on that route. Half-written entries are dropped. See [faqs](#faqs).
+- `breadcrumb: true` - auto BreadcrumbList built from each route's own path (site root -> real page segments -> `meta.crumbName`). Missing-only: a route that carries its own `route.jsonLd` BreadcrumbList is left alone, and the home route ships none (a one-item trail is not a breadcrumb). Unlike `buildJsonLd`, this is per-route because the engine knows the route path at injection time.
+- `org: { logo, sameAs }` - fills the Organization node's `logo` (URL or ImageObject) and `sameAs`. Every identity node also carries a stable `@id` (`<siteUrl>/#org`, `/#site`, `/#person`) so route nodes can reference it, and `author` becomes a `Person` node rather than only a name fallback.
 - `searchUrl` - a search endpoint carrying a `{query}` slot; the home route gains a WebSite node wrapping its SearchAction.
 
 ### Head discovery and verification

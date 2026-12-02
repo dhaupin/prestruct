@@ -20,6 +20,8 @@ import {
   cacheSignature,
   cacheEntryValid,
   buildHeadExtras,
+  generateSitemap,
+  indexableRoutes,
 } from '../engine/scripts/prerender.js'
 
 import { buildDefaultJsonLd } from '../engine/scripts/inject-brand.js'
@@ -208,13 +210,36 @@ describe('injectMeta grouped head additions', () => {
   // -- Auto BreadcrumbList (config.breadcrumb) --------------------------------
 
   it('emits a BreadcrumbList per non-home route when breadcrumb is on', () => {
-    const out = injectMeta(SHELL, { title: 'Getting Started | Site' }, '/guides/getting-started', SITE, '',
+    const out = injectMeta(SHELL, { title: 'Getting Started | Site', crumbName: 'Getting Started' }, '/guides/getting-started', SITE, '',
       { breadcrumb: true, siteName: 'My Site' })
     expect(out).toContain('"@type": "BreadcrumbList"')
     expect(out).toContain('"name": "My Site"')
     expect(out).toContain('"name": "Guides"')
-    expect(out).toContain('"name": "Getting Started | Site"')
+    // #139: the trail names the page, not its document title. The wordmark in
+    // "Getting Started | Site" belongs in <title>, not in a crumb.
+    expect(out).toContain('"name": "Getting Started"')
+    const ld = out.slice(out.indexOf('<!-- JSON-LD (route) -->'))
+    expect(ld).not.toContain('Getting Started | Site')
     expect(out).toContain('"item": "' + SITE + '/guides/getting-started"')
+  })
+
+  it('keeps the trailing slash the route is served with (#139)', () => {
+    // Rebuilding the trail from bare segments dropped the slash, so every
+    // crumb 308'd to the URL it had just named on a directory-served host.
+    const out = injectMeta(SHELL, { title: 'K', crumbName: 'Keystones' }, '/chapters/keystones/', SITE, '',
+      { breadcrumb: true, siteName: 'My Site', pagePaths: ['/', '/chapters/keystones/'] })
+    expect(out).toContain('"item": "' + SITE + '/chapters/keystones/"')
+    expect(out).not.toContain('"item": "' + SITE + '/chapters/keystones"')
+  })
+
+  it('skips an intermediate segment that is not a page (#139)', () => {
+    // /chapters is not in the route set, so linking it would ship a crumb to a
+    // 404. A shorter honest trail beats a longer broken one.
+    const out = injectMeta(SHELL, { title: 'K', crumbName: 'Keystones' }, '/chapters/keystones', SITE, '',
+      { breadcrumb: true, siteName: 'My Site', pagePaths: ['/', '/chapters/keystones'] })
+    expect(out).toContain('"name": "Keystones"')
+    expect(out).not.toContain('"name": "Chapters"')
+    expect(out).not.toContain('"item": "' + SITE + '/chapters"')
   })
 
   it('ships no breadcrumb for the home route (a one-item trail is not a breadcrumb)', () => {
@@ -335,8 +360,55 @@ describe('inject-brand JSON-LD defaults', () => {
   it('builds Organization + WebSite from config identity keys', () => {
     const ld = buildDefaultJsonLd({ siteUrl: SITE + '/', siteName: 'Creadev', author: 'dhaupin' })
     expect(ld['@context']).toBe('https://schema.org')
-    expect(ld['@graph'][0]).toEqual({ '@type': 'Organization', name: 'Creadev', url: SITE })
-    expect(ld['@graph'][1]).toEqual({ '@type': 'WebSite', name: 'Creadev', url: SITE })
+    // #141: every identity node carries a stable @id so a route's own nodes
+    // can reference it across the separate <script> blocks.
+    expect(ld['@graph'][0]).toEqual({
+      '@type': 'Organization',
+      '@id': SITE + '/#org',
+      name: 'Creadev',
+      url: SITE,
+      founder: { '@id': SITE + '/#person' },
+    })
+    expect(ld['@graph'][1]).toEqual({ '@type': 'Person', '@id': SITE + '/#person', name: 'dhaupin' })
+    expect(ld['@graph'][2]).toEqual({
+      '@type': 'WebSite',
+      '@id': SITE + '/#site',
+      name: 'Creadev',
+      url: SITE,
+      publisher: { '@id': SITE + '/#org' },
+    })
+  })
+
+  it('emits org logo and sameAs when configured (#141)', () => {
+    const ld = buildDefaultJsonLd({
+      siteUrl: SITE,
+      siteName: 'Creadev',
+      org: { logo: SITE + '/logo.png', sameAs: ['https://github.com/dhaupin', 'https://x.com/dhaupin'] },
+    })
+    const org = ld['@graph'].find(n => n['@type'] === 'Organization')
+    expect(org.logo).toEqual({ '@type': 'ImageObject', url: SITE + '/logo.png' })
+    expect(org.sameAs).toEqual(['https://github.com/dhaupin', 'https://x.com/dhaupin'])
+  })
+
+  it('accepts an ImageObject logo and a bare-string sameAs (#141)', () => {
+    const ld = buildDefaultJsonLd({
+      siteUrl: SITE,
+      siteName: 'C',
+      org: { logo: { url: SITE + '/l.png', width: 512, height: 512 }, sameAs: 'https://github.com/x' },
+    })
+    const org = ld['@graph'].find(n => n['@type'] === 'Organization')
+    expect(org.logo).toEqual({ '@type': 'ImageObject', url: SITE + '/l.png', width: 512, height: 512 })
+    expect(org.sameAs).toEqual(['https://github.com/x'])
+  })
+
+  it('accepts the object author form and never emits a nameless Person (#141)', () => {
+    const ld = buildDefaultJsonLd({ siteUrl: SITE, siteName: 'C', author: { name: 'dhaupin', url: 'https://d.example' } })
+    const person = ld['@graph'].find(n => n['@type'] === 'Person')
+    expect(person.name).toBe('dhaupin')
+    expect(person.url).toBe('https://d.example')
+    // An author object with no name cannot make a valid Person.
+    const nameless = buildDefaultJsonLd({ siteUrl: SITE, siteName: 'C', author: { url: 'https://d.example' } })
+    expect(nameless['@graph'].some(n => n['@type'] === 'Person')).toBe(false)
   })
 
   it('falls back to the author as the org name and returns null with nothing derivable', () => {
@@ -506,5 +578,109 @@ describe('ogImageGeneration', () => {
     const gen = resolveOgImageGeneration({ ogImageGeneration: { template: 'og.svg' } }, dir)
     expect(renderRouteOgImage(gen, { path: '/a', meta: { title: 'T' } }, SITE, dir)).toBe(null)
     expect(fs.existsSync(path.join(dir, 'og'))).toBe(false)
+  })
+})
+
+// -- per-route indexing controls (#134, #138, #140) ------------------------------
+
+describe('injectMeta per-route indexing + schema controls', () => {
+  const SHELL = '<html><head><title>s</title>'
+    + '<meta property="og:type" content="website" />'
+    + '<meta property="og:url" content="z" />'
+    + '<meta property="og:title" content="z" />'
+    + '<meta property="og:description" content="z" />'
+    + '<meta name="twitter:title" content="z" />'
+    + '<meta name="twitter:description" content="z" />'
+    + '<meta name="robots" content="index, follow" />'
+    + '</head><div id="root"></div></html>'
+
+  it('writes a noindex robots meta and drops the shell\'s own (#134)', () => {
+    const out = injectMeta(SHELL, { noindex: true }, '/ops', SITE, '', null)
+    expect(out).toContain('<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />')
+    // The shell's index,follow must not survive next to it.
+    expect(out).not.toContain('index, follow')
+    // Exactly one robots tag: two would be undefined behaviour.
+    expect((out.match(/<meta\s+name="robots"/g) || []).length).toBe(1)
+  })
+
+  it('leaves the author\'s robots meta alone when the route is indexable (#134)', () => {
+    const out = injectMeta(SHELL, { title: 'T' }, '/about', SITE, '', null)
+    expect(out).toContain('index, follow')
+    expect(out).not.toContain('noindex')
+  })
+
+  it('overrides og:type per route (#138)', () => {
+    const out = injectMeta(SHELL, { ogType: 'article' }, '/blog/post', SITE, '', null)
+    expect(out).toContain('<meta property="og:type" content="article" />')
+    expect(out).not.toContain('content="website"')
+  })
+
+  it('keeps website when no ogType is set, and ignores a non-string (#138)', () => {
+    expect(injectMeta(SHELL, { title: 'T' }, '/', SITE, '', null)).toContain('content="website"')
+    expect(injectMeta(SHELL, { ogType: 42 }, '/', SITE, '', null)).toContain('content="website"')
+  })
+
+  it('escapes an ogType value rather than letting it break markup (#138)', () => {
+    const out = injectMeta(SHELL, { ogType: '"><script>alert(1)</script>' }, '/x', SITE, '', null)
+    expect(out).not.toContain('<script>alert(1)</script>')
+  })
+
+  it('emits a FAQPage node from meta.faqs (#140)', () => {
+    const out = injectMeta(SHELL, {
+      faqs: [{ q: 'Is it fast?', a: 'Yes.' }, { q: 'Free?', a: 'Also yes.' }],
+    }, '/faq', SITE, '', null)
+    expect(out).toContain('"@type": "FAQPage"')
+    expect(out).toContain('"@type": "Question"')
+    expect(out).toContain('"name": "Is it fast?"')
+    expect(out).toContain('"@type": "Answer"')
+    expect(out).toContain('"text": "Yes."')
+    expect((out.match(/"@type": "Question"/g) || []).length).toBe(2)
+  })
+
+  it('drops half-written faq entries instead of shipping invalid schema (#140)', () => {
+    const out = injectMeta(SHELL, {
+      faqs: [{ q: 'Good', a: 'Fine' }, { q: 'No answer' }, { a: 'No question' }, null, 'junk'],
+    }, '/faq', SITE, '', null)
+    expect((out.match(/"@type": "Question"/g) || []).length).toBe(1)
+    expect(out).toContain('"name": "Good"')
+  })
+
+  it('ships no FAQPage for an empty or absent faqs list (#140)', () => {
+    expect(injectMeta(SHELL, { faqs: [] }, '/x', SITE, '', null)).not.toContain('FAQPage')
+    expect(injectMeta(SHELL, { title: 'T' }, '/x', SITE, '', null)).not.toContain('FAQPage')
+  })
+
+  it('escapes < in FAQ text so a script tag cannot ride the JSON-LD (#140)', () => {
+    const out = injectMeta(SHELL, { faqs: [{ q: 'q', a: '</script><script>alert(1)</script>' }] }, '/x', SITE, '', null)
+    expect(out).not.toContain('<script>alert(1)</script>')
+  })
+})
+
+describe('noindex excludes a route from search-facing artifacts (#134)', () => {
+  const ROUTES = [
+    { path: '/', meta: { title: 'Home' } },
+    { path: '/ops', noindex: true, meta: { title: 'Ops' } },
+    { path: '/draft', meta: { title: 'Draft', noindex: true } },
+    { path: '/about', meta: { title: 'About' } },
+  ]
+
+  it('filters both spellings of the flag', () => {
+    expect(indexableRoutes(ROUTES).map(r => r.path)).toEqual(['/', '/about'])
+  })
+
+  it('keeps noindexed routes out of sitemap.xml', () => {
+    const xml = generateSitemap(ROUTES, SITE)
+    expect(xml).toContain('<loc>' + SITE + '/about</loc>')
+    expect(xml).not.toContain('/ops')
+    expect(xml).not.toContain('/draft')
+  })
+
+  it('keeps noindexed routes out of llms.txt', () => {
+    const dir = tmpdir('llms-noindex')
+    generateLlms(ROUTES, { siteUrl: SITE, siteName: 'S' }, dir)
+    const text = fs.readFileSync(path.join(dir, 'llms.txt'), 'utf8')
+    expect(text).toContain('/about')
+    expect(text).not.toContain('/ops')
+    expect(text).not.toContain('/draft')
   })
 })

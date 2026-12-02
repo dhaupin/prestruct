@@ -3,6 +3,7 @@ version: 1.5.1
 permalink: /discussions/announcing-v1.5.1/
 layout: default
 title: "Announcing prestruct v1.5.1"
+description: "prestruct v1.5.1 - a distribution fix: the prestruct-proxy crashtest pack now rides the published tarball, so an exact pin actually delivers it."
 comments: false
 nav_order: 26
 ---

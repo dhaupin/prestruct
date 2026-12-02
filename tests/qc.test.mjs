@@ -193,6 +193,25 @@ test('staging flow: CI covers the integration branch, deploys are gated to main'
   expect(docs, 'docs.yml caller must grant Pages permissions').toMatch(/pages: write/)
 })
 
+test('the docs lane dogfoods the crashtest version the ledger was cut with', () => {
+  // The lane's `crashtest-ref` input is a SHA pin, and its comment claims it
+  // matches "the version prestruct's committed ledger was cut with". Nothing
+  // enforced that claim: bumping the ledger (crashtest:bump) left the pin on
+  // the old tag, so CI dogfooded a different harness than the committed ledger
+  // recorded -- a silent mismatch between what CI ran and what the repo says
+  // it ran. The pin cannot be resolved to a version offline, so the guard ties
+  // the COMMENTED version to the ledger stamp and requires the ref to be a
+  // 40-char SHA (never a floating tag or branch).
+  const docs = readFileSync('.github/workflows/docs.yml', 'utf8')
+  const ledger = JSON.parse(readFileSync('labs/run-meta.json', 'utf8'))
+  const ref = docs.match(/crashtest-ref:\s*(\S+)/)
+  expect(ref, 'docs.yml must pin a crashtest ref for the dogfood leg').toBeTruthy()
+  expect(ref[1], 'crashtest-ref must be a full commit SHA, not a tag or branch').toMatch(/^[0-9a-f]{40}$/)
+  const commented = docs.match(/# Pin the crashtest dogfood leg[\s\S]*?\(v([0-9]+\.[0-9]+\.[0-9]+)\)/)
+  expect(commented, 'the crashtest-ref comment must name the pinned version').toBeTruthy()
+  expect(commented[1], 'docs.yml pins crashtest ' + commented[1] + ' but the ledger was cut with ' + ledger.crashtestVersion).toBe(ledger.crashtestVersion)
+})
+
 test('example is generated from engine, not synced by a release workflow', () => {
   // The old sync-example.yml fired on release:published and copied init -> example.
   // It was dead (GitHub does not run workflows from GITHUB_TOKEN-created events,

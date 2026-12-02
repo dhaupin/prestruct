@@ -29,6 +29,7 @@ const CLEAN_HEAD = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <title>Home | Site Co</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="A description that comfortably clears the seventy-character band for search previews." />
   <meta name="author" content="Site" />
   <link rel="canonical" href="https://e2e.test" />
@@ -89,7 +90,10 @@ describe('auditOutput: the clean grade', () => {
   it('404 pages grade ONLY the noindex contract', () => {
     const root = makeRoot()
     writeArtifacts(root)
-    writeFixture(root, { '404.html': '<html><head><meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex"></head><body>404</body></html>' })
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      '404.html': '<html><head><meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex"></head><body>404</body></html>',
+    })
     const r = audit(root)
     expect(r.fails).toEqual([])
   })
@@ -97,7 +101,10 @@ describe('auditOutput: the clean grade', () => {
   it('404 without noindex is a FAIL', () => {
     const root = makeRoot()
     writeArtifacts(root)
-    writeFixture(root, { '404.html': '<html><head></head><body>404</body></html>' })
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      '404.html': '<html><head></head><body>404</body></html>',
+    })
     const r = audit(root)
     expect(r.fails.some(f => f.msg.includes('noindex'))).toBe(true)
   })
@@ -174,6 +181,229 @@ describe('auditOutput: FAIL classes', () => {
     writeArtifacts(root2)
     writeFileSync(join(root2, 'dist', 'sitemap.xml'), '<?xml version="1.0"?><urlset></urlset>', 'utf8')
     expect(audit(root2).fails.some(f => f.msg === 'no <loc> entries')).toBe(true)
+  })
+
+  it('a sitemap <loc> with no baked page behind it is a FAIL (the invited 404)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, { 'index.html': CLEAN_HEAD })
+    // Root resolves; the ghost does not.
+    writeFileSync(join(root, 'dist', 'sitemap.xml'),
+      '<?xml version="1.0"?><urlset>' +
+      '<url><loc>https://e2e.test</loc><lastmod>2026-10-26</lastmod></url>' +
+      '<url><loc>https://e2e.test/does-not-exist/</loc><lastmod>2026-10-26</lastmod></url>' +
+      '</urlset>', 'utf8')
+    const r = audit(root)
+    expect(r.fails.some(f => f.page === 'sitemap.xml' && f.msg.includes('/does-not-exist/'))).toBe(true)
+    // The resolved root stays clean - the check is not blanket-failing locs.
+    expect(r.fails.some(f => f.msg.includes('https://e2e.test but'))).toBe(false)
+  })
+
+  it('a pretty-URL <loc> resolves through the directory index (no false 404)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'guides/start/index.html': CLEAN_HEAD.replace('<title>Home | Site Co</title>', '<title>Getting started | Site Co</title>')
+        .replace('href="https://e2e.test"', 'href="https://e2e.test/guides/start/"'),
+    })
+    writeFileSync(join(root, 'dist', 'sitemap.xml'),
+      '<?xml version="1.0"?><urlset>' +
+      '<url><loc>https://e2e.test</loc><lastmod>2026-10-26</lastmod></url>' +
+      '<url><loc>https://e2e.test/guides/start/</loc><lastmod>2026-10-26</lastmod></url>' +
+      '</urlset>', 'utf8')
+    const r = audit(root)
+    expect(r.fails.filter(f => f.page === 'sitemap.xml')).toEqual([])
+  })
+
+  it('the same <title> on two different pages is a FAIL naming both', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'about.html': CLEAN_HEAD.replace('href="https://e2e.test"', 'href="https://e2e.test/about.html"')
+        .replace('content="https://e2e.test"', 'content="https://e2e.test/about.html"'),
+    })
+    const r = audit(root)
+    const hit = r.fails.find(f => f.msg.includes('the same <title>'))
+    expect(hit).toBeTruthy()
+    expect(hit.page).toContain('index.html')
+    expect(hit.page).toContain('about.html')
+  })
+
+  it('the same meta description on two different pages is a WARN naming both (no suppression penalty)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'about.html': CLEAN_HEAD.replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('href="https://e2e.test"', 'href="https://e2e.test/about.html"')
+        .replace('content="https://e2e.test"', 'content="https://e2e.test/about.html"'),
+    })
+    const r = audit(root)
+    const hit = r.warns.find(w => w.msg.includes('the same meta description'))
+    expect(hit).toBeTruthy()
+    expect(hit.page).toContain('about.html')
+    // It must NOT be a failure: Google rewrites snippets, it does not suppress.
+    expect(r.fails.some(f => f.msg.includes('the same meta description'))).toBe(false)
+  })
+
+  it('two pages claiming one canonical is a FAIL (they cannot both be indexed)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      // A distinct title/description so ONLY the canonical collides.
+      'about.html': CLEAN_HEAD.replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A different description that also clears the seventy-character band for search previews."'),
+    })
+    const r = audit(root)
+    const hit = r.fails.find(f => f.msg.includes('the same canonical'))
+    expect(hit).toBeTruthy()
+    expect(hit.page).toContain('about.html')
+  })
+
+  it('a canonical naming a page that was never baked is a FAIL (unique, so dedupe cannot see it)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      // A canonical that collides with NOTHING: it is unique, absolute and
+      // well-formed, so every prior check passes. Only resolving it against
+      // the baked tree catches that the page it names does not exist.
+      'about.html': CLEAN_HEAD
+        .replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A different description that also clears the seventy-character band for search previews."')
+        .replace('<link rel="canonical" href="https://e2e.test" />',
+                 '<link rel="canonical" href="https://e2e.test/renamed-away" />'),
+    })
+    const r = audit(root)
+    const hit = r.fails.find(f => f.msg.includes('names no page this build baked'))
+    expect(hit).toBeTruthy()
+    expect(hit.page).toContain('about.html')
+    expect(r.fails.some(f => f.msg.includes('the same canonical'))).toBe(false)
+  })
+
+  it('a canonical naming a page that WAS baked stays clean (the check is not a blanket refusal)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'about.html': CLEAN_HEAD
+        .replace('<title>Home | Site Co</title>', '<title>About us | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A different description that also clears the seventy-character band for search previews."')
+        .replace('<link rel="canonical" href="https://e2e.test" />',
+                 '<link rel="canonical" href="https://e2e.test/about.html" />'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('names no page this build baked'))).toBe(false)
+  })
+
+  it('missing <html lang> is a FAIL (screen readers pick a voice from it)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, { 'index.html': CLEAN_HEAD.replace('<html lang="en">', '<html>') })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('missing <html lang>'))).toBe(true)
+  })
+
+  it('a malformed lang tag is a WARN, not a FAIL (present but not well-formed)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, { 'index.html': CLEAN_HEAD.replace('<html lang="en">', '<html lang="english!!!">') })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('not a well-formed language tag'))).toBe(true)
+    expect(r.fails.some(f => f.msg.includes('lang'))).toBe(false)
+  })
+
+  it('missing viewport meta is a FAIL (mobile lays out at desktop width)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n', ''),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('missing viewport meta'))).toBe(true)
+  })
+
+  it('a viewport that blocks pinch-zoom is a WARN (an accessibility regression)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('width=device-width, initial-scale=1.0',
+                                       'width=device-width, initial-scale=1.0, user-scalable=no'),
+    })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('viewport blocks pinch-zoom'))).toBe(true)
+  })
+
+  it('an hreflang alternate pointing at an unbaked page is a FAIL', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="fr" href="https://e2e.test/fr/" />\n  <link rel="alternate" hreflang="x-default" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('hreflang fr points at') && f.msg.includes('never baked'))).toBe(true)
+  })
+
+  it('an hreflang set with no x-default is a WARN (no fallback for unmatched locales)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="fr" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('no x-default fallback'))).toBe(true)
+  })
+
+  it('a well-formed hreflang set resolving to baked pages stays clean', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('</head>',
+        '  <link rel="alternate" hreflang="en" href="https://e2e.test" />\n  <link rel="alternate" hreflang="x-default" href="https://e2e.test" />\n</head>'),
+    })
+    const r = audit(root)
+    expect(r.fails.some(f => f.msg.includes('hreflang'))).toBe(false)
+    expect(r.warns.some(w => w.msg.includes('hreflang'))).toBe(false)
+  })
+
+  it('og:url disagreeing with the canonical is a WARN (split signals, not a broken page)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD.replace('<meta property="og:url" content="https://e2e.test" />',
+                                       '<meta property="og:url" content="https://e2e.test/elsewhere" />'),
+    })
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('og:url') && w.msg.includes('does not match the canonical'))).toBe(true)
+  })
+
+  it('a sitemap that advertises a noindex page is a WARN (the contradiction)', () => {
+    const root = makeRoot()
+    writeArtifacts(root)
+    writeFixture(root, {
+      'index.html': CLEAN_HEAD,
+      'hidden/index.html': CLEAN_HEAD.replace('<title>Home | Site Co</title>', '<title>Hidden page | Site Co</title>')
+        .replace('content="A description that comfortably clears the seventy-character band for search previews."',
+                 'content="A hidden page description that also clears the seventy-character band for previews here."')
+        .replace('href="https://e2e.test"', 'href="https://e2e.test/hidden/"')
+        .replace('content="https://e2e.test"', 'content="https://e2e.test/hidden/"')
+        .replace('</head>', '<meta name="robots" content="noindex" />\n</head>'),
+    })
+    writeFileSync(join(root, 'dist', 'sitemap.xml'),
+      '<?xml version="1.0"?><urlset>' +
+      '<url><loc>https://e2e.test</loc><lastmod>2026-10-26</lastmod></url>' +
+      '<url><loc>https://e2e.test/hidden/</loc><lastmod>2026-10-26</lastmod></url>' +
+      '</urlset>', 'utf8')
+    const r = audit(root)
+    expect(r.warns.some(w => w.msg.includes('/hidden/') && w.msg.includes('noindex'))).toBe(true)
   })
 
   it('robots graded only when config.robots is set (the author-owned copy is never engine-touched)', () => {
@@ -336,7 +566,7 @@ describe('auditExternalLinks', () => {
     })
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     try {
-      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`)
+      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`, { allowPrivateHosts: true })
       expect(problem).toMatch(/redirect to private host/)
     } finally {
       server.close()
@@ -352,7 +582,7 @@ describe('auditExternalLinks', () => {
     })
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     try {
-      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`)
+      const problem = await headCheck(`http://127.0.0.1:${server.address().port}/go`, { allowPrivateHosts: true })
       expect(problem).toMatch(/redirect to private host 127\.0\.0\.1/)
     } finally {
       server.close()

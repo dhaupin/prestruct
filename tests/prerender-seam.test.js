@@ -21,7 +21,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
-import { prerender, esmTwinSource, loadStaticRouter } from '../engine/scripts/prerender.js'
+import { prerender, esmTwinSource, loadStaticRouter, resolveSsrLoader } from '../engine/scripts/prerender.js'
 
 // Locate a real react-router(-dom) CJS dist entry that has a sibling .mjs twin,
 // so the twin-redirect pins assert against an installed pair (v7: index.js/
@@ -158,4 +158,83 @@ describe('prerender seam integration (react-router 7 + ssr.noExternal, #68)', ()
 
 afterAll(() => {
   try { fs.rmSync(host, { recursive: true, force: true }) } catch {}
+})
+
+// -- vite 9 readiness: the SSR loading verb (prestruct#135) ---------------------
+//
+// The engine's whole render pass runs on one module-loading verb. `ssrLoadModule`
+// is on vite's planned-deprecation path; the replacement ModuleRunner API is
+// @experimental in vite 8 and absent in vite 5. The decision recorded here is
+// "stay on the stable verb until vite actually removes it" -- these pins prove
+// the switch is automatic and cannot regress into the experimental path early.
+
+describe('resolveSsrLoader (vite 9 readiness, #135)', () => {
+  const makeServer = () => {
+    const calls = []
+    const server = {
+      environments: { ssr: { name: 'ssr' } },
+      ssrLoadModule: async (url) => { calls.push(['ssrLoadModule', url]); return { id: url } },
+    }
+    return { server, calls }
+  }
+
+  it('prefers the stable ssrLoadModule on vite 5-8 even when the runner exists', () => {
+    // This is the stability call: vite 6-8 all export createServerModuleRunner,
+    // but it is still @experimental, so merely being available must not move
+    // the engine onto it.
+    const { server } = makeServer()
+    const runnerFactory = () => { throw new Error('must not be called') }
+    const loader = resolveSsrLoader(server, runnerFactory)
+    expect(loader.kind).toBe('ssrLoadModule')
+  })
+
+  it('loads through server.ssrLoadModule, unchanged', async () => {
+    const { server, calls } = makeServer()
+    const loader = resolveSsrLoader(server, null)
+    const mod = await loader.load('/src/AppLayout.jsx')
+    expect(mod.id).toBe('/src/AppLayout.jsx')
+    expect(calls).toEqual([['ssrLoadModule', '/src/AppLayout.jsx']])
+  })
+
+  it('falls to the ModuleRunner once ssrLoadModule is gone (the vite 9 case)', async () => {
+    const calls = []
+    const server = {
+      environments: { ssr: { name: 'ssr' } },
+      // no ssrLoadModule at all -- what the removal will look like
+    }
+    const runnerFactory = (environment) => {
+      calls.push(['createServerModuleRunner', environment.name])
+      return { import: async (url) => { calls.push(['import', url]); return { id: url } } }
+    }
+    const loader = resolveSsrLoader(server, runnerFactory)
+    expect(loader.kind).toBe('moduleRunner')
+    const mod = await loader.load('/src/AppLayout.jsx')
+    expect(mod.id).toBe('/src/AppLayout.jsx')
+    // The runner is built from the SSR environment, and every load goes
+    // through runner.import -- one registry for the whole pass (#68).
+    expect(calls).toEqual([
+      ['createServerModuleRunner', 'ssr'],
+      ['import', '/src/AppLayout.jsx'],
+    ])
+  })
+
+  it('throws loudly when vite exposes neither verb', () => {
+    // Silent zero-page renders are the failure mode this engine has already
+    // been bitten by; an unsupported vite must be a hard error.
+    expect(() => resolveSsrLoader({ environments: { ssr: {} } }, undefined))
+      .toThrow(/unsupported vite version/)
+  })
+
+  it('builds the runner once, not per load', async () => {
+    const built = []
+    const server = { environments: { ssr: {} } }
+    const runnerFactory = () => {
+      built.push(1)
+      return { import: async (url) => ({ id: url }) }
+    }
+    const loader = resolveSsrLoader(server, runnerFactory)
+    await loader.load('/a')
+    await loader.load('/b')
+    expect(built.length).toBe(1)
+  })
 })

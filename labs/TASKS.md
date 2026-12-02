@@ -359,6 +359,9 @@ Gates at close: vitest 228/228, sync 9/9 byte-identity, packstruct --deep, docs 
 
 # TASKS.md -- pass log for prestruct
 
+**2026-11-03 - the npm parity gate earned its teeth.** The family law is "a new law ships with a test", but this gate had stopped biting: it passed if any one of several surfaces carried the npm link, so a deleted footer link went unnoticed (measured: docs layout link removed, old gate 3 pass / 0 fail). Rewritten as a predicate over an explicit REQUIRED surface list, resolving the literal URL, {{ site.npm_url }} and {{ site.title }} against docs/_config.yml, with two mutation tests proving a stripped surface and a wrong-package link are both refused. Verified both ways: clean tree green, deleted link red (2 fail). prestruct runs vitest rather than node:test, so this gate is written in the vitest dialect; same predicate, same bite.
+
+
 Working log, not documentation. One section per pass: what was done, what was learned, what the next pass should pick up. Newer passes on top.
 
 ---
@@ -1176,3 +1179,247 @@ Owner directive: "some might be missing their `/packs/public` that should be bun
 - **The fix (the poststruct#79 shape).** `packs/` joins the `files` whitelist. The publish lane's verify job passes `--allowed "packs/"` - the family-default forbidden scan refuses `packs/` by prefix - and `tests/release-verify.test.js` invokes the same ladder with `--allowed packs/`. `tests/distribution.test.mjs` pins the two halves (`files` carries `packs/`, every committed pack dir is delivered); it is `.test.mjs` so the release-artifact battery (init/vitest.config.js includes only `tests/**/*.test.js`) skips it, the same split `census.test.mjs` uses. The README's checkout-only claim is retired; the v1.1.0 post's dated note gains a superseded pointer.
 - **The cut (1.5.0 -> 1.5.1, patch).** A new version is the only way a fixed `files` reaches npm, and v1.5.0 was already released (tag + npm latest + GH release, 2026-11-13). The version-truth surfaces moved in the same commit: `package.json`, `init/package.json`, `example/package.json`, `init/VERSION`, all three lockfiles, the README status line, and the `docs/guides/changelog.md` intro (which also carried a stale 1.2.0 "npm package sits at" claim - corrected to 1.5.0). `## [Unreleased]` is cut to `## [1.5.1] - 2026-11-13`. Adds the v1.5.1 release post and its index row; the v1.4.0 index row's stale "staged" status is corrected to "on npm".
 - **No tag yet** - the tag is the owner gate (the ladder publishes on `v*`).
+
+---
+
+### 2026-11-14 - session: the npm link parity pass
+
+Every family project publishes to npm; the project's own surfaces did not always say so. This session closes that gap and holds it with a test.
+
+- **Surfaces.** The docs footer, the docs nav, and the landing nav each link the npm package where they did not before.
+- **Proof.** A new npm-parity test proves each shipped surface links the published `package.json` name, so a rename or a dropped surface reds instead of shipping a package nobody can find.
+- **Battery + lint:docs green.**
+- **No version bump.**
+
+---
+
+### 2026-11-14 - session: the audit learns to see the whole site
+
+Parity round with freestruct. The audit graded one page at a time; every class it owned was a property of a single baked head, so the failures that only exist BETWEEN pages were invisible. Fixture proof before the fix: three pages sharing one `<title>`, a sitemap `<loc>` pointing at a page that was never baked, and a noindex page listed in the sitemap gave **0 failures**. Both prestruct and freestruct audits called that site clean.
+
+- **The four site-level checks.** Duplicate `<title>` across pages FAILs (Google picks one and suppresses the rest). Duplicate canonical across pages FAILs (one URL gets deindexed). Duplicate description WARNs - snippets are rewritten from page content with no suppression penalty, so failing it would claim a harm that does not exist. Every sitemap `<loc>` must resolve to a page this build baked, or it FAILs; a `<loc>` naming a noindex page WARNs. `og:url` disagreeing with the canonical WARNs.
+- **Two bugs found while proving it.** (1) The 404-contract fixtures wrote only `404.html` while the sitemap listed `/`, so the new loc check flagged a genuine incomplete fixture - fixed by baking a root page. (2) `<loc>` is XML, so a route carrying `&` arrives as `&amp;`; resolving the escaped text looked for a literal `a&amp;b` file. Decoded before touching the disk, matching the existing `urlToDisk` call site.
+- **Receipts.** Seven new fixtures, each proven to bite. `npx vitest run tests/audit.test.js` 36/36; `npm run gate` 403/403; the live 11-page `example/` build audits **0 failures, 0 warnings**.
+- **No version bump.** `npm run sync` carries the engine change to `init/` and `example/` (the byte-for-byte parity test enforces it).
+
+### 2026-11-14 - session: the open-issue vetting pass
+
+Vetted every open prestruct issue and PR against the tree. Receipts over recollection; two of the six were already understood differently than the titles implied.
+
+- **#134 per-route `noindex`** - confirmed, and worse than reported: `noindex` is not merely unread, it is **unvalidated**. `validate-config.js` inspects `path` and `meta` only, so `{ path: "/admin", noindex: true }` passes silently; `prerender.js` mentions `noindex` only in the 404 path. Today's audit work adds *detection* (a noindex page listed in the sitemap now WARNs), not the engine fix. Commented with the suggested shape: reuse the 404 directive constant, filter sitemap + `llms` at one seam, validate the flag.
+- **#139 breadcrumb** - all three defects confirmed at line receipts: slash dropped at `acc += "/" + seg` (366), no route list in the signature (358) so intermediates are invented, and line 513 passes `meta.title` as the leaf. Backward-compatible fix sketched.
+- **#141 JSON-LD identity** - confirmed: `buildDefaultJsonLd` emits `Organization`/`WebSite` with no `@id`, no `logo`, no `author`. Grepping `@id` across `engine/scripts/` returns nothing, so no consumer node can reference the site nodes - the exact fragmentation `@graph` exists to prevent.
+- **#142 AEO robots** - confirmed: the `aeo` branch returns early and writes only named stanzas, so no `User-agent: *` site-wide policy is ever stated. That line exists only in the `robots: true` branch.
+- **#138 `og:type`** - confirmed hardcoded at `inject-brand.js:329`; no route seam. Added that the audit is presence-only (`OG_SET`, `audit.js:36`), so a malformed `article` card passes.
+- **#140 `faqs`** - confirmed: a `KNOWN_CONFIG_KEYS` entry (so it validates and warns nothing) with zero readers. The only hit is the audit warning that *names* it as a structured-data source. Recommends implement-or-retire via `RETIRED_CONFIG_KEYS`.
+- **#137 dependabot** - `CONFLICTING` + failing `test`. The diff reverts the packstruct 1.1.3 cut (back to 1.1.2) and moves crashtest 1.3.0 -> 1.4.0, which the devDep-vs-ledger contract pins against. Commented; the fix is to drop those two entries from the group.
+- **#145 dependabot grouping** - **fixed** (2a618b2). The `github-actions` group carried `patterns: ["*"]` with no `update-types`, so majors rode in with minors, contradicting the file's own header. Added the `minor`/`patch` filter; parsed the file back to confirm.
+
+No code was changed for #134/#138/#139/#140/#141/#142 - they are vetted, not implemented. Commented findings only.
+
+---
+
+### 2026-12-01 - session: the dependabot lane drain (5 PRs, all vetted, none trusted)
+
+The backlog was five open dependabot PRs across two repos, every one still aimed at `main`. Draining them meant two things at once: land the changes, and prove each one was safe rather than assume a patch bump is safe.
+
+- **#153 eslint 9 -> 10 (major).** Installed 9.39.4 and 10.16.0 and ran both over the SAME tree, then diffed the machine-readable (`-f json`) output: 11 warnings each, identical file/line/rule triples, 0 errors, exit 0. Also confirmed the lint script's `--ext` flag is still accepted by 10.16.0 - an unrecognised flag there would have made the bump look clean while silently linting fewer files, which is the failure mode a bare "it passed" would have hidden.
+- **#124 express 4 -> 5 (major).** Vetted live, not by reading. Built the app, listened on a real socket, fetched a deep path: 302 with the expected `Location`. Express 5 dropped `app.all('*')` as a catch-all (path-to-regexp 8), but the proxy already uses a pathless `app.use`, so no code change was needed and that is now a receipt rather than an assumption.
+- **#91 freestruct github-actions group.** Three of its four changes were already on staging; only `ruby/setup-ruby` was real. Two competing v1-line SHAs existed (staging's vs the PR's), so compared commit dates upstream and took the newer (2026-11-25 over 2026-11-06). All bumped SHAs confirmed to resolve (HTTP 200).
+- **#149 / #119 already superseded.** Verified against the tree before closing, not from the PR text: staging already calls the docs lane at `cd2536b`, and `/init` is on react-router-dom `^7.18.7`, above #119's 7.18.5.
+- **The root cause, again.** Dependabot had no `target-branch`, so updates opened on `main` and skipped the one place the family flow validates a change. Both ecosystems now target `staging` in prestruct and freestruct, matching tresridge.
+- **Lane restored.** `main` is a clean ancestor of `staging` in both repos (0 main-only commits), so promotion is a fast-forward.
+- **Gap noted, not fixed.** `check-action-pins.cjs` validates SHA *shape* only. A well-formed but nonexistent 40-hex ref passes it, so the bump check needed the upstream existence call by hand. Worth a fixture if the family wants that leg mechanical.
+- **Battery.** prestruct 413/413. freestruct 225/225 across its five `node --test` suites; both pin guards PASS.
+
+---
+
+### 2026-11-03 - session: the seven seams, implemented (prestruct drained to 0 open)
+
+The 2026-11-14 vetting pass confirmed all six SEO issues were real and changed no code. This session implemented them, plus #135, and closed all seven with receipts.
+
+- **#134 `noindex`.** Writes the 404's directive; drops the route from `sitemap.xml` and `llms.txt` at one seam (`indexableRoutes`). Folded into `cacheSignature` - without that, a route flipped to noindex would keep serving a cached head that still said indexable.
+- **#140 `meta.faqs`.** Config-level `faqs` retired from `KNOWN_CONFIG_KEYS`, which is what makes it warn. Half-written entries drop: a `Question` with no `acceptedAnswer` is invalid schema, and shipping invalid schema is worse than shipping none.
+- **#142 AEO catch-all.** `User-agent: *` / `Allow: /` closes the file. Behavior-neutral by construction - that is what an unlisted crawler already got - so it is a documentation fix, not a policy change. `aeo.extra` for host rules.
+- **#141 identity nodes.** Stable `@id`s plus a `Person` node and `org.logo`/`sameAs`. Added `org` to `KNOWN_CONFIG_KEYS` in the same commit, or the new key would have warned as a typo on the first use.
+- **#139 breadcrumb.** Three defects, one trail: kept the served slash, skipped segments that are not routes, used `meta.crumbName` instead of `meta.title`.
+- **#138 `ogType`.** Per-route override + an audit warning when Article-family schema meets a `website` head.
+- **#135 vite 9.** Took option 1, but implemented so the port is not a future discovery: `resolveSsrLoader` keys on `ssrLoadModule` being GONE, not on its replacement existing. Vite 6-8 all export `createServerModuleRunner`, so a naive presence probe would have moved the whole supported matrix onto an API Vite still labels `@experimental`. Five pins in `tests/prerender-seam.test.js`, including that one.
+
+**Two things found while proving it, not while reading it.** The audit's `max-image-preview` warning fired once per page - ten identical rows that buried the finding that differed. Now one row per site, capped, naming the affected pages. And `robots.txt` stacked two blank lines before `Sitemap:` because the group loop and the sitemap block each ended with a separator.
+
+**Receipts, not claims.** Unit tests prove the functions; a real `example/` build proves the pipeline. Marked `/terms` noindex and `ogType: article` in a throwaway config edit: baked meta confirmed, sitemap 10 -> 9 `<loc>`, `llms.txt` entry gone, then restored the config. Added a nested `/guides/getting-started` where `/guides` is not a route: the trail was `prestruct -> Getting started`, no crumb to a page the build never wrote. `/what` baked a 5-question FAQPage.
+
+**Battery.** 438/438 (was 413), `npm run gate` clean across sync/docs/claims/pins/lint, `npm run e2e` all pass, example build 10/10 pages and 0 audit failures. Pushed to `staging` at `10edb3a`.
+
+**freestruct: nothing to port.** It has 0 open issues and already carries these seams in its own shape - per-page HTML-comment overrides (`PERPAGE_KEYS` includes `ogType`) and a `noindexExtrasGate` that skips breadcrumb/article/feed/verification on noindex pages, which is the same exclusion class prestruct just added. Different engine (`engine/seo.js`, no `prerender.js`), so the prestruct patch does not transplant. Its gate is green at 198 tests.
+
+### 2026-11-03 - session: the passes on prestruct and freestruct (bugs, gaps, edges)
+
+Two repos, one question each: where does the engine silently do the wrong thing
+instead of saying so? Every finding below was reproduced before it was fixed,
+and every fix has a test that fails without it (verified by reverting the fix
+and watching the pin go red).
+
+**P1 - route collisions that overwrote a page.** `validate-config` compared
+paths as raw strings. `/blog` and `/blog/` are different strings and one file:
+`path.join(dist, 'blog/', 'index.html')` is `dist/blog/index.html`. Proved it
+against the real write path - both routes wrote, the second `<title>`
+survived, the first page was gone. Same class for `//a` vs `/a` (`path.join`
+collapses) and an NFC/NFD pair (macOS normalizes to NFD, so two spellings are
+one filename). All three are now errors, keyed on `routeDiskKey()`. The
+case-only class (`/Blog` vs `/blog`) is legal on Linux and fatal on macOS and
+Windows, so it **warns** through `configKeyWarnings` instead - failing it would
+reject a config that builds correctly for its author and only breaks after a
+deploy. An existing test asserted the trailing-slash pair was legal; it
+encoded the bug, so it was flipped with the proof in the comment.
+
+**P2 - `siteUrl` with a query corrupted every canonical.** String
+concatenation turned `https://e.test/?x=1` + `/about` into
+`https://e.test/?x=1/about`, which resolves to the HOME page with a junk query:
+every route on such a site claimed the same canonical. `originOf` first fixed
+it by dropping to the bare origin, which then broke subdirectory deploys
+(`https://e.test/sub/` + `/about`). The right helper is `baseUrlOf`: drop the
+query and fragment, keep the path. `validateConfig` now rejects a `siteUrl`
+with a query or fragment outright; the builder is honest regardless, because
+`injectMeta` is importable without the validator.
+
+**P3 - `readCache` returned whatever JSON parsed.** A cache file containing
+`null`, `[]`, `"str"` or `123` is valid JSON and not a route map, so the crash
+landed downstream in `Object.keys(cache)` where the message named neither the
+cache nor the file. A non-object now takes the same "render once" path a
+corrupt file already took.
+
+**P4 - llms.txt markdown injection.** `oneline` strips newlines but not inline
+markdown, so a title of `[Docs](https://evil.test)` shipped a live off-site
+link and a stray `]` closed the label early. `mdInline` escapes the characters
+that open or close inline structure (`\ ` * _ [ ] ( ) #`); `|`, `<`, `>` and
+`~` are deliberately left alone, since they cannot forge structure and
+escaping them made ordinary titles ("A | B") unreadable.
+
+**P5 - SSRF guard was literal-only.** `localhost.localdomain` (RHEL/Fedora
+`/etc/hosts` loopback) was allowed, and `ip6-localhost` (Debian/Ubuntu) opened
+a socket - proved by ECONNREFUSED rather than a DNS failure. Both are
+hostnames, so the numeric classifier never saw them. Added an explicit
+`LOOPBACK_ALIASES` set rather than a `localhost` suffix rule, because
+`notlocalhost.com` is a public site. Separately, `headCheck` is exported and
+only guarded its *redirects*, so any caller other than `auditExternalLinks`
+had a private-network fetcher: hop 0 now gets the same policy, with an
+`allowPrivateHosts` seam so the battery can still drive a loopback fixture
+(the seam does not relax redirects).
+
+**Verified sound, deliberately not changed.** freestruct's `escAttr` leaves a
+raw `&` - probed with parse5: a plain `&` round-trips unchanged, and
+`&copy=`/`&reg=`/`&amp=` in query strings are not decoded in attributes, so
+the pin is right and escaping `&` would double-encode. The comment breakout,
+CDATA, and `siteUrl` scheme checks all behave.
+
+**freestruct.** One real bug, the same canonical class: `canonicalBase` did
+`config.site.url.replace(/\/$/, '')`, so a query-bearing `site.url` produced
+`https://e.test/?x=1/about`. Fixed in the builder (path preserved) and warned
+in `collectConfigDiagnostics`. Its 3 new pins pushed the battery 198 -> 201,
+which tripped its own count census - the docs claims in `docs/index.md`,
+`AGENTS.md`, `CONTRIBUTING.md` and `DEPLOY.md` now say 201, which is the census
+working as designed.
+
+**Battery.** prestruct 438 -> 466 (24 files), `npm run gate` clean across
+sync/docs/claims/pins/lint; example build 10/10 pages, 0 audit failures.
+freestruct 198 -> 201, `npm run gate` clean, docs audit clean, packs selftest
+teeth proven.
+
+---
+
+### 2026-11-03 - session: the release question (bump, post, tag?)
+
+Owner asked, after the collision-guard session landed: does a version bump,
+a release post, and a tag follow from these changes? Answered by reading the
+release lane rather than guessing.
+
+- **The lane, measured.** `publish.yml` fires on `v*` tags only; the tag drives
+  publish -> GH release -> verify. `staging` is a fast-forward mirror of `main`
+  (`staging-ff-sync.yml`), so the path is staging -> PR -> main -> tag. npm
+  latest is 1.5.1 (published 2026-11-13) and `v1.5.1` is already tagged and
+  released, so the tag is a **new** version, not a retag.
+- **The gap I created and closed.** The collision-guard commit changed
+  `engine/`, `init/` and `example/` scripts and added **no** changelog row. Two
+  of the five fixes are actionable for a cherry-picker (validate-config now
+  refuses colliding routes and a query-bearing `siteUrl`; prerender joins
+  `siteUrl` differently), so the row is not optional. Added under
+  `[Unreleased]` and committed (`1b31b0a`). Gate green after: 466 tests, docs
+  audit clean, claims scan PASS.
+- **A real drift found while reading.** `docs/guides/changelog.md` claimed "the
+  npm package sits at **1.5.0**" and that 1.5.1 and 1.3.0 were "version bumped;
+  tag not yet cut". All three are false: npm carries 1.5.1, both tags exist,
+  both releases are published. Fixed by dropping the hardcoded number - the
+  sentence now says npm tracks the newest `v*` tag - because a number there
+  drifts at every cut and CI cannot verify it (the test workflow has no
+  `fetch-depth: 0`, so tags are absent). Same reasoning the census already
+  applies to the README status line.
+- **Bump shape (for the owner's call, not taken here).** The collision guard
+  REJECTS two configs that used to build, so this is a behavior change on a
+  published surface, not a silent fix. 1.5.1 -> 1.6.0 is the honest read: new
+  refusal is a feature-level change a consumer must be told about, while the
+  remaining four fixes are patches. Surfaces a bump must move together:
+  `package.json`, `package-lock.json`, `init/package.json`, `init/VERSION`,
+  `example/package.json`, `example/package-lock.json`, the README `Status:` line
+  (pinned by `tests/census.test.mjs`), `docs/discussions/index.md`, a new
+  `docs/discussions/announcing-v1.6.0.md`, and the `publish.yml` tag example.
+- **No bump, no post, no tag in this session.** The tag is the owner gate; the
+  release post must be drafted against what npm actually serves, and nothing
+  new is on npm yet.
+
+### 2026-11-03 - session: the 1.6.0 cut, staged
+
+Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
+
+- **Why minor.** Two configs that used to build now fail validation, so the
+  release changes what a consumer's build DOES. That is a version's reason to
+  exist, not a line in a patch nobody reads.
+- **The surfaces moved (12).** `package.json`, `package-lock.json`,
+  `init/package.json`, `init/package-lock.json`, `init/VERSION`,
+  `example/package.json`, `example/package-lock.json`, the README `Status:` line
+  (held by `tests/census.test.mjs`), `CHANGELOG.md`, `docs/guides/changelog.md`,
+  `docs/discussions/index.md`, and the new `announcing-v1.6.0.md`.
+- **The changelog body leads with the action.** `[Unreleased]` folds under
+  `## [1.6.0] - 2026-11-03` with a summary paragraph and a
+  **Cherry-pickers must act on these** block naming the two refusals and the
+  retired `faqs` key. `scripts/release-notes.cjs 1.6.0` extracts it (152 lines),
+  so the GH release body has a source.
+- **A claim I nearly shipped false.** The changelog guide heading first read
+  "released from the v1.6.0 tag" while no tag exists. Corrected to "staged for
+  the v1.6.0 tag" - the same drift class I fixed an hour earlier, this time in
+  my own writing.
+- **Gates.** Battery 466 / 24 files, `npm run gate` clean, docs audit all gates
+  clean (`FICTION SIGNATURES: PASS`), release-notes extraction non-empty.
+- **Not done, deliberately:** no tag, no npm publish, no promotion to `main`.
+  The tag is the owner gate.
+
+## 2026-11-03 - the docs description pass (pre-adoption audit)
+
+- **The question.** Would adopting freestruct 1.5.0 red prestruct's docs build?
+  The new round adds site-level FAIL classes (duplicate `<title>`, duplicate
+  canonical, sitemap `<loc>` with no baked page, noindex page in the sitemap),
+  so the answer is worth having BEFORE the tag, not after a red build.
+- **The method, and why it beats guessing.** Ruby is absent here, so instead of
+  rebuilding the site I pulled the real `github-pages` artifact from the CI run
+  on `6adbc4b` (45 baked pages) and ran the staged 1.5.0 engine over it. A
+  source-level lint cannot see what Jekyll emits; the artifact can.
+- **Result: 0 failures.** No duplicate titles, no duplicate canonicals, no
+  sitemap/`<loc>` mismatch, no noindex leak. Adoption is safe on the FAIL axis.
+- **One real WARN the round adds.** Eight of nine release posts carried no
+  `description:`, so all eight fell back to the layout default and shipped one
+  identical meta description on eight URLs. Fixed: each post now carries a
+  description drawn from its own lede.
+- **My own error, caught by measuring.** Three of those descriptions landed at
+  167-171 chars, trading one duplicate WARN for three length WARNs (limit 165).
+  Trimmed to 128-144. The lesson is the same one the round is about: check the
+  baked output, not the source, and re-measure after the fix.
+- **Adoption verdict, re-measured on the rebuilt tree** (`acecf60`, 45 pages):
+  1.4.1 and 1.5.0 now report the identical 36 warnings, 0 failures - the two
+  engines are indistinguishable on this site. Adopting 1.5.0 adds the new
+  cross-page grading with no new noise.
+- **Still open on the FAIL axis, for the record:** two of the four new classes
+  are cross-page, so a *future* page could trip them. Nothing trips them today.
+- **Not done, deliberately:** prestruct still pins the lane at `cd2536b`, whose
+  `freestruct-version` default is `1.4.1`. Passing `freestruct-version: '1.5.0'`
+  must wait for the tag - the version does not exist on npm until then.

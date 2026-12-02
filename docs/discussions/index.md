@@ -27,7 +27,8 @@ Prose on these pages flows - paragraphs keep their natural length, and nothing i
 
 | post | version | live |
 | --- | --- | --- |
-| [Announcing prestruct v1.5.1](/prestruct/discussions/announcing-v1.5.1/) | 1.5.1 | staged for the v1.5.1 tag |
+| [Announcing prestruct v1.6.0](/prestruct/discussions/announcing-v1.6.0/) | 1.6.0 | staged for the v1.6.0 tag |
+| [Announcing prestruct v1.5.1](/prestruct/discussions/announcing-v1.5.1/) | 1.5.1 | 2026-11-13 on npm |
 | [Announcing prestruct v0.9.0](/prestruct/discussions/announcing-v0.9.0/) | 0.9.0 | 2026-10-21 on npm - the manual bootstrap release |
 | [Announcing prestruct v1.0.0](/prestruct/discussions/announcing-v1.0.0/) | 1.0.0 | 2026-10-21 on npm - the first stable release |
 | [Announcing prestruct v1.1.0](/prestruct/discussions/announcing-v1.1.0/) | 1.1.0 | on npm |

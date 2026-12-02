@@ -167,10 +167,24 @@ describe('validateConfig', () => {
   it('accepts distinct route paths', () => {
     const { ok, errors } = validateConfig({
       siteUrl: 'https://x.com',
-      routes: [{ path: '/' }, { path: '/about' }, { path: '/about/' }],
+      routes: [{ path: '/' }, { path: '/about' }, { path: '/contact' }],
     })
     expect(ok).toBe(true)
-    expect(errors).toHaveLength(0) // trailing-slash variant is a distinct path
+    expect(errors).toHaveLength(0)
+  })
+
+  it('rejects a trailing-slash variant: it writes the SAME dist file', () => {
+    // This used to be accepted as "a distinct path". It is not distinct where
+    // it counts: path.join(dist, 'blog', 'index.html') and
+    // path.join(dist, 'blog/', 'index.html') are one file, so the second
+    // route silently overwrote the first route's baked HTML. Verified against
+    // the real write path -- the surviving <title> was the second route's.
+    const { ok, errors } = validateConfig({
+      siteUrl: 'https://x.com',
+      routes: [{ path: '/about' }, { path: '/about/' }],
+    })
+    expect(ok).toBe(false)
+    expect(errors.some(e => e.includes('both write the same file'))).toBe(true)
   })
 
   it('formats diagnostics with the prestruct prefix', () => {
@@ -195,10 +209,22 @@ describe('validateConfig', () => {
       siteName: 'S', author: 'A', tagline: 'T', ogImage: 'o.png', keywords: 'k',
       appLayoutPath: '/src/AppLayout.jsx',
       routes: [{ path: '/' }], notFound: {}, robots: { aeo: true }, proxy: { url: 'https://p' },
-      faqs: [], deployId: true, deployIdFooter: false, buildJsonLd: () => [],
+      deployId: true, deployIdFooter: false, buildJsonLd: () => [],
       fetchRoutes: async () => [], platform: 'cloudflare',
+      // #141: the org block is a real key now (logo/sameAs).
+      org: { logo: 'https://example.com/logo.png', sameAs: ['https://github.com/x'] },
     }
     expect(configKeyWarnings(known)).toEqual([])
+  })
+
+  it('retired keys warn with the replacement seam (#140)', () => {
+    // `faqs` never had a reader, so a host that set it shipped no FAQPage and
+    // was pointed at the key it had just used. It is retired rather than
+    // implemented: a site-wide FAQPage claims every page asks the questions.
+    const warnings = configKeyWarnings({ faqs: [{ q: 'q', a: 'a' }] })
+    expect(warnings.length).toBe(1)
+    expect(warnings[0]).toContain('faqs')
+    expect(warnings[0]).toContain('route.meta.faqs')
   })
 
   it('rejects a present-but-invalid indexNow key (silent feature drop)', () => {
@@ -340,6 +366,12 @@ describe('prerender pure functions (import surface)', () => {
     expect(html).toContain('Page Not Found | Test')
     expect(html).toContain('noindex')
     expect(html).not.toContain('<script type="module"')
+    // The 404 is the one page with no shell chrome, so it must carry the main
+    // landmark itself: axe refuses it otherwise (landmark-one-main + region),
+    // and a screen reader's skip link has nowhere to land.
+    expect(html).toContain('<main ')
+    expect(html).toMatch(/<main [^>]*>[\s\S]*<h1[\s\S]*<\/main>/)
+    expect(html).not.toMatch(/<div id="root-404">\s*<div style="min-height:100vh/)
   })
 
   it('404 noindex does not depend on an optional <meta name="author"> in the shell', () => {
