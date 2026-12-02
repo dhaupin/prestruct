@@ -1367,3 +1367,29 @@ release lane rather than guessing.
 - **No bump, no post, no tag in this session.** The tag is the owner gate; the
   release post must be drafted against what npm actually serves, and nothing
   new is on npm yet.
+
+### 2026-11-03 - session: the 1.6.0 cut, staged
+
+Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
+
+- **Why minor.** Two configs that used to build now fail validation, so the
+  release changes what a consumer's build DOES. That is a version's reason to
+  exist, not a line in a patch nobody reads.
+- **The surfaces moved (12).** `package.json`, `package-lock.json`,
+  `init/package.json`, `init/package-lock.json`, `init/VERSION`,
+  `example/package.json`, `example/package-lock.json`, the README `Status:` line
+  (held by `tests/census.test.mjs`), `CHANGELOG.md`, `docs/guides/changelog.md`,
+  `docs/discussions/index.md`, and the new `announcing-v1.6.0.md`.
+- **The changelog body leads with the action.** `[Unreleased]` folds under
+  `## [1.6.0] - 2026-11-03` with a summary paragraph and a
+  **Cherry-pickers must act on these** block naming the two refusals and the
+  retired `faqs` key. `scripts/release-notes.cjs 1.6.0` extracts it (152 lines),
+  so the GH release body has a source.
+- **A claim I nearly shipped false.** The changelog guide heading first read
+  "released from the v1.6.0 tag" while no tag exists. Corrected to "staged for
+  the v1.6.0 tag" - the same drift class I fixed an hour earlier, this time in
+  my own writing.
+- **Gates.** Battery 466 / 24 files, `npm run gate` clean, docs audit all gates
+  clean (`FICTION SIGNATURES: PASS`), release-notes extraction non-empty.
+- **Not done, deliberately:** no tag, no npm publish, no promotion to `main`.
+  The tag is the owner gate.

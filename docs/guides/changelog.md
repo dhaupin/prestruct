@@ -9,7 +9,7 @@ permalink: /guides/changelog
 
 Release history for prestruct. Commit history is the detailed source (`git log --oneline`); the npm package tracks the newest `v*` tag (published by the Trusted-Publisher workflow, provenance-attested), and unreleased work sits under `[Unreleased]` until the next version bump.
 
-## 1.6.0 (released from the v1.6.0 tag)
+## 1.6.0 (staged for the v1.6.0 tag)
 
 - **Two configs that used to build are now refused.** Routes that resolve to one file (`/blog` vs `/blog/`, `//a` vs `/a`, an NFC/NFD pair) were compared as raw strings and written to one path, so the second page silently won; they are errors now, keyed on disk identity. The case-only class (`/Blog` vs `/blog`) warns instead, because it is legal on Linux and fatal on macOS and Windows. A `siteUrl` carrying a query or fragment corrupted every canonical on the site (`https://e.test/?x=1` + `/about` is the home page with a junk query); the join now clears the query and fragment and keeps the path, so a subdirectory install still resolves under its prefix. Re-run `npm run validate` and `npm run build` after updating.
 - **The config-level `faqs` key is retired.** It had no reader, so a host that set it shipped no FAQPage at all, and a site-wide FAQPage would claim every page asks the same questions. Move `faqs` to the route's `meta`; the old key warns with the replacement.
