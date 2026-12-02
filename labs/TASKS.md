@@ -1423,3 +1423,8 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 - **Not done, deliberately:** prestruct still pins the lane at `cd2536b`, whose
   `freestruct-version` default is `1.4.1`. Passing `freestruct-version: '1.5.0'`
   must wait for the tag - the version does not exist on npm until then.
+
+### 2026-12-02 - session: Agent time adopted
+
+- `AGENTS.md` carries the Agent time policy (railyard#125) near the top, before the scope boundaries. Prose policy, not a battery check.
+- Gates: `npm run gate` green.

@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+### Changed (2026-12-02)
+
+- **Agent time is a house rule.** `AGENTS.md` carries the maintainer policy near the top: stop when done, stop when stuck, spend budget on understanding, leave the trail. It is prose policy, not a battery check (railyard#125).
+
 ## [1.6.0] - 2026-11-03
 
 The correctness round. Two configs that used to build now fail validation, because both were silently shipping the wrong head: routes that resolve to one file, and a `siteUrl` carrying a query or fragment. The rest of the arc is the audit learning to see across pages instead of one at a time, the head seams the docs promised but never implemented, and five smaller classes where a green build hid a wrong result. Every fix is battery-pinned, and every new refusal is named in its entry so a cherry-picker can tell what will stop building.
