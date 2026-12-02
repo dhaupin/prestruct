@@ -3,6 +3,7 @@ version: 1.2.0
 permalink: /discussions/announcing-v1.2.0/
 layout: default
 title: "Announcing prestruct v1.2.0"
+description: "prestruct v1.2.0 - the build verifies its own output through the new audit verb, plus IndexNow, postBuild hooks, per-route JSON-LD, and the react-router 7 seam closed."
 comments: false
 nav_order: 23
 ---

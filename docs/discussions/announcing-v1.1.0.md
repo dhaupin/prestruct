@@ -3,6 +3,7 @@ version: 1.1.0
 permalink: /discussions/announcing-v1.1.0/
 layout: default
 title: "Announcing prestruct v1.1.0"
+description: "prestruct v1.1.0 - a compatibility and hardening release: react-router-dom 7 scaffolds, deep-import engine exports, a vitest 5 battery, and a self-proving release archive."
 comments: false
 nav_order: 22
 ---

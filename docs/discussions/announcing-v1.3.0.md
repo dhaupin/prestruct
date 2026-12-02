@@ -3,6 +3,7 @@ version: 1.3.0
 permalink: /discussions/announcing-v1.3.0/
 layout: default
 title: "Announcing prestruct v1.3.0"
+description: "prestruct v1.3.0 - the security round: the opt-in external audit lane refuses a private host before any socket and re-checks every redirect hop."
 comments: false
 nav_order: 24
 ---

@@ -3,6 +3,7 @@ version: 1.4.0
 permalink: /discussions/announcing-v1.4.0/
 layout: default
 title: "Announcing prestruct v1.4.0"
+description: "prestruct v1.4.0 - the engine emits a schema.org BreadcrumbList per route, so hosts no longer hand-roll the trail."
 comments: false
 nav_order: 25
 ---
