@@ -46,6 +46,7 @@ import { execSync } from 'child_process'
 import { fileURLToPath, pathToFileURL } from 'url'
 
 import { validateConfig, formatDiagnostics } from './validate-config.js'
+import { insertBeforeHeadClose } from './head-anchor.js'
 
 // -- Replacement safety --------------------------------------------------------
 
@@ -313,7 +314,7 @@ export function injectBrand(config, distDir = resolve('dist'), { getDeployId = d
     html = html.replace(/<meta name="deploy-id"[^>]*>/g, '')
 
     // Inject deploy-id meta tag
-    html = html.replace('</head>', `  <meta name="deploy-id" content="${deployId}" />\n</head>`)
+    html = insertBeforeHeadClose(html, `  <meta name="deploy-id" content="${deployId}" />\n`)
   } else {
     // Remove any existing deploy-id meta tag if disabled
     html = html.replace(/<meta name="deploy-id"[^>]*>/g, '')
@@ -442,7 +443,7 @@ export function injectBrand(config, distDir = resolve('dist'), { getDeployId = d
 
   const jsonLdBlockSafe = toReplaceSafe(jsonLdBlock)
 
-  html = html.replace('</head>', `${ogTags}\n${jsonLdBlockSafe}\n  </head>`)
+  html = insertBeforeHeadClose(html, `${ogTags}\n${jsonLdBlockSafe}\n  `)
 
   writeFileSync(htmlPath, html, 'utf8')
 

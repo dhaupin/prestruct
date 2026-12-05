@@ -27,6 +27,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 //   .github/workflows/engine-sync-check.yml  (init-vs-example check)
 //   tests/qc.test.mjs                        (same files + react-router ext pin)
 const CONTRACT = [
+  ['engine/scripts/head-anchor.js', 'scripts/head-anchor.js'],
   ['engine/scripts/inject-brand.js', 'scripts/inject-brand.js'],
   ['engine/scripts/prerender.js', 'scripts/prerender.js'],
   ['engine/scripts/audit.js', 'scripts/audit.js'],

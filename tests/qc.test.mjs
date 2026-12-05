@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const SYNCED_FILES = [
+  'scripts/head-anchor.js',
   'scripts/inject-brand.js',
   'scripts/prerender.js',
   'scripts/audit.js',
@@ -27,6 +28,7 @@ test('engine files stay synced between init and example', () => {
 // scripts/sync-engine.mjs is the generator; an engine file edited after the
 // last generation lands here instead of hiding inside the sync workflow.
 const ENGINE_MAP = [
+  ['engine/scripts/head-anchor.js', 'init/scripts/head-anchor.js'],
   ['engine/scripts/inject-brand.js', 'init/scripts/inject-brand.js'],
   ['engine/scripts/prerender.js', 'init/scripts/prerender.js'],
   ['engine/scripts/audit.js', 'init/scripts/audit.js'],
