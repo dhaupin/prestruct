@@ -45,6 +45,7 @@ import crypto from 'crypto'
 import { fileURLToPath, pathToFileURL } from 'url'
 
 import { validateConfig, formatDiagnostics } from './validate-config.js'
+import { insertBeforeHeadClose } from './head-anchor.js'
 import { resolveOgImageGeneration, renderRouteOgImage, imageSlug } from './ogimage.js'
 
 // Root-package re-export: `import { defineConfig } from 'prestruct'`
@@ -699,7 +700,7 @@ export function injectMeta(html, meta, routePath, siteUrl, globalOgImage, extras
   }
 
   if (tail) {
-    html = html.replace('</head>', function () { return tail + '\n  </head>' })
+    html = insertBeforeHeadClose(html, tail + '\n  ')
   }
 
   return html
@@ -1047,7 +1048,7 @@ export function generate404(shell, config, siteUrl) {
     /<meta\s+name="robots"\s+content="[^"\r\n]*"\s*\/?>/,
     ''
   )
-  html = html.replace('</head>', '<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />\n  </head>')
+  html = insertBeforeHeadClose(html, '<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />\n  ')
   // Strip the React bundle -- 404 is pure static HTML, no React needed.
   // modulepreload must go too: vite emits one `<link rel=modulepreload>` per
   // imported chunk next to the entry script, and a modulepreload link makes

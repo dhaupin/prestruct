@@ -29,6 +29,7 @@
 import { readFileSync, existsSync, readdirSync, statSync, realpathSync } from 'fs'
 import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
+import { headOf } from './head-anchor.js'
 
 // FAIL class = the tags prestruct's own contract writes into every prerendered
 // head (shell injection + per-route meta). The extended sets ride WARN.
@@ -179,7 +180,7 @@ export function auditOutput({ outputDir, config, json = false, capture = false }
     let rel
     try { rel = path.relative(outputDir, filePath) } catch (e) { rel = filePath }
     const html = readFileSync(filePath, 'utf8')
-    const head = html.split('</head>')[0]
+    const head = headOf(html)
     const label = rel.replace(/\\/g, '/')
 
     // 404 contract: noindex (and it must not be rescued by JS: our 404 is
