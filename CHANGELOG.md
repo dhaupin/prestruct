@@ -8,6 +8,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+### Added: the static build mode (`--static` / `hydrate: false`)
+
+A content site pays for a client bundle it does not use: on a real adopter, a prerendered page shipped 466 KB of JavaScript (417 KB vendor + 49 KB app) whose only job was to hydrate React and drive client-side routing. `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, runs the same pipeline and ships the same prerendered HTML with no client runtime - no entry `<script type="module">`, no `modulepreload` links, and the files those tags named deleted from `dist/assets` (the stylesheet stays). The audit still runs and can still fail the build.
+
+Verified on the example: hydrate and static builds differ by exactly those three lines and nothing else, with zero `.js` files left behind. The trade-off is documented rather than hidden - every navigation is a full page load and there is no SPA transition - and islands, which need a client runtime, are warned about loudly instead of silently shipping placeholders that never mount.
+
+**Cherry-pickers must act on this** only if they want the mode: copy `scripts/prerender.js` (the strip lives there) and, for the CLI spelling, `bin/cli.mjs`. Nothing changes for a build that does not set the flag.
+
+### Fixed: `prestruct init` shipped a scaffold with no client entry at all
+
+`init/index.html` ended at `<div id="root"></div>` with no `<script type="module" src="/src/main.jsx">`, so vite built no bundle and nothing hydrated: the prerender filled the markup, so the page looked right and never responded. Every `prestruct init` site has been static-only by accident, and the example was the only tree that carried the tag.
+
+The tag is now in the template, with the static mode named in its comment. Found by the new e2e assertion that a hydrate build ships the client entry - the check exists because the static mode needed a "both ways" test.
+
 ### Fixed: the head anchor is comment-aware
 
 Every injector anchored at the FIRST `</head>` in the document. A site whose `head.html` spelled that tag out in a comment ("injected before `</head>` by vite.config.js") therefore took the injection inside the comment: the injected block's own `<!-- Open Graph -->` closed it early, the head closed at the literal tag, and the comment's tail rendered as body text at the top of every page. `deploy-id` was swallowed, and the Open Graph block only survived by accident. The SEO audit passed throughout, because every tag was still there as bytes.

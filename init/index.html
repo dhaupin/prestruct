@@ -38,5 +38,12 @@
 </head>
 <body>
   <div id="root"></div>
+
+  <!-- The client entry: React hydrates the prerendered markup and drives
+       client-side routing. Without this tag vite builds no bundle at all and
+       the scaffold ships a page that looks right but never responds.
+       `prestruct build --static` removes it (and the bundle) at build time for
+       a site whose pages are content. -->
+  <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

@@ -950,7 +950,16 @@ export function generateSitemap(routes, siteUrl, routeMtimes = new Map()) {
  *   route's content-change date
  * @param {string} routePath - route registry key in the map
  */
+const orphanedClientAssets = new Set()
+const staticIslandRoutes = new Set()
+
 function writeRouteFile(distPath, html, routeMtimes, routePath) {
+  if (staticBuildActive) {
+    if (/<pre-island\b/.test(html)) staticIslandRoutes.add(routePath)
+    const stripped = stripClientRuntime(html)
+    for (const a of stripped.assets) orphanedClientAssets.add(a)
+    html = stripped.html
+  }
   fs.mkdirSync(path.dirname(distPath), { recursive: true })
   let prev = null
   try { prev = fs.readFileSync(distPath, 'utf8') } catch (e) { prev = null }
@@ -1060,6 +1069,50 @@ export function generate404(shell, config, siteUrl) {
   return html
 }
 
+// -- static build (#166) -------------------------------------------------------
+// `config.hydrate === false` (or `prestruct build --static`) ships the
+// prerendered HTML with no client runtime: the markup is complete without it,
+// and the bundle exists only to hydrate React and drive client-side routing.
+// The strip is a pure function so the caller owns the bookkeeping, and it runs
+// at WRITE time, which is what covers a cached route as well as a fresh one.
+export function stripClientRuntime(html) {
+  const assets = []
+  // Vite puts each tag on its own line; taking the whole line (when it is one)
+  // keeps the output free of the blank lines a bare tag removal leaves behind.
+  const lineScript = /^[ \t]*<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"[^>]*><\/script>[ \t]*\r?\n/gm
+  const linePreload = /^[ \t]*<link[^>\r\n]*\brel="modulepreload"[^>\r\n]*>[ \t]*\r?\n/gm
+  const inlineScript = /<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"[^>]*><\/script>[ \t]*/g
+  const inlinePreload = /<link[^>\r\n]*\brel="modulepreload"[^>\r\n]*>/g
+  let out = html.replace(lineScript, (m, src) => { assets.push(src); return '' })
+  out = out.replace(linePreload, (m) => {
+    const href = m.match(/\bhref="([^"]+)"/)
+    if (href) assets.push(href[1])
+    return ''
+  })
+  out = out.replace(inlineScript, (m, src) => { assets.push(src); return '' })
+  out = out.replace(inlinePreload, (m) => {
+    const href = m.match(/\bhref="([^"]+)"/)
+    if (href) assets.push(href[1])
+    return ''
+  })
+  return { html: out, assets }
+}
+
+// Only same-origin build output is ours to delete. An absolute URL belongs to
+// someone else, and a path that escapes dist/ is not a build artifact.
+function removeOrphanedAssets(assets, distDir) {
+  let removed = 0
+  for (const asset of assets) {
+    if (!asset.startsWith('/')) continue
+    const file = path.join(distDir, asset.replace(/^\/+/, '').split('?')[0])
+    if (!file.startsWith(distDir)) continue
+    try {
+      if (fs.existsSync(file)) { fs.unlinkSync(file); removed++ }
+    } catch (e) { /* a locked or already-gone file is not a build failure */ }
+  }
+  return removed
+}
+
 // -- Main pipeline -------------------------------------------------------------
 
 async function loadConfig() {
@@ -1083,6 +1136,10 @@ async function loadConfig() {
 }
 
 let config = null
+// Set from the cfg handed to prerender(), never from the module-level config:
+// the CLI calls prerender(cfg) in-process and only the direct-run path assigns
+// `config`, so reading `config.hydrate` there would silently ignore --static.
+let staticBuildActive = false
 
 // CSS-route merge: the fetchRoutes() hook merges its CMS-driven routes with
 // the static ones. Dedupe by path -- the STATIC entry takes precedence, per
@@ -1293,6 +1350,7 @@ export function resolveSsrLoader(server, createServerModuleRunner) {
  */
 export async function prerender(cfg = config, { force = false, root } = {}) {
   const p = enginePaths(root || ROOT)
+  staticBuildActive = !!(cfg && cfg.hydrate === false)
   console.log('\n[prerender] Starting static HTML generation...')
 
   const { siteUrl,
@@ -1505,6 +1563,17 @@ export async function prerender(cfg = config, { force = false, root } = {}) {
     if (robots !== null) {
       fs.writeFileSync(path.join(p.dist, 'robots.txt'), robots, 'utf-8')
       console.log('[prerender] ok /robots.txt')
+    }
+
+    // Static build: the tags are gone from every page, so the files they
+    // pointed at are dead weight. A build that claims "no client bundle"
+    // must not ship one anyway, so the orphans are deleted and counted.
+    if (staticBuildActive) {
+      const removed = removeOrphanedAssets(orphanedClientAssets, p.dist)
+      console.log(`[prerender] static: no client runtime; removed ${removed} orphaned asset(s)`)
+      if (staticIslandRoutes.size) {
+        console.warn(`[prerender] static: ${staticIslandRoutes.size} route(s) carry <pre-island> placeholders, which need a client runtime - they will not mount: ${[...staticIslandRoutes].join(', ')}`)
+      }
     }
 
     // Cache stats -- static-sites-safe monitor: a JSON snapshot in the
