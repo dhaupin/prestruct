@@ -9,6 +9,12 @@ permalink: /guides/changelog
 
 Release history for prestruct. Commit history is the detailed source (`git log --oneline`); the npm package tracks the newest `v*` tag (published by the Trusted-Publisher workflow, provenance-attested), and unreleased work sits under `[Unreleased]` until the next version bump.
 
+## Unreleased
+
+- **Static build mode.** `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, ships the prerendered HTML with no client runtime: the entry `<script type="module">` and its `modulepreload` links are removed at write time (so a cached route is covered too), and the files they named are deleted from `dist/assets`. The stylesheet, the markup and the audit are unchanged. No SPA transition, and islands need the runtime - a static build warns about any `<pre-island>` it finds rather than shipping placeholders that never mount.
+- **The head anchor is comment-aware.** Every injector anchored at the first `</head>` in the document, so a `head.html` that spelled that tag out in a comment took the injection inside the comment and rendered the comment's tail as body text on every page. `scripts/head-anchor.js` finds the first tag that is not inside a comment, and `inject-brand`, `prerender` and `audit` all use it. Cherry-pickers must copy that file and its four call sites.
+- **`prestruct init` ships the client entry.** The template's `index.html` ended at `<div id="root"></div>` with no `<script type="module" src="/src/main.jsx">`, so vite built no bundle and nothing hydrated: the prerender filled the markup, so the page looked right and never responded. Every scaffolded site was static-only by accident.
+
 ## 1.6.0 (staged for the v1.6.0 tag)
 
 - **Two configs that used to build are now refused.** Routes that resolve to one file (`/blog` vs `/blog/`, `//a` vs `/a`, an NFC/NFD pair) were compared as raw strings and written to one path, so the second page silently won; they are errors now, keyed on disk identity. The case-only class (`/Blog` vs `/blog`) warns instead, because it is legal on Linux and fatal on macOS and Windows. A `siteUrl` carrying a query or fragment corrupted every canonical on the site (`https://e.test/?x=1` + `/about` is the home page with a junk query); the join now clears the query and fragment and keeps the path, so a subdirectory install still resolves under its prefix. Re-run `npm run validate` and `npm run build` after updating.

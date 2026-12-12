@@ -26,6 +26,7 @@ export default {
   
   // === App Configuration ===
   appLayoutPath: '/src/AppLayout.jsx',   // Path to your AppLayout component
+  hydrate: true,                         // false = static build: no client bundle
   
   // === Routes ===
   routes: [
@@ -174,6 +175,16 @@ ogImage: {
 ```
 
 Companion fields are optional and independent -- only the ones present are emitted (`og:image:width`, `og:image:height`, `og:image:alt`, `og:image:type`). The full-URL string form stays valid; it just ships without companions. Validation rejects wrong shapes at build time: the object must carry a string `url`, width/height must be numeric, and alt/ type must be strings.
+
+## Static build (`hydrate: false`)
+
+A content site pays for a client bundle it does not use. `hydrate: false` - or `prestruct build --static`, which sets the same thing without touching the config - runs the full pipeline and ships the prerendered HTML with no client runtime:
+
+- the entry `<script type="module">` and its `<link rel="modulepreload">` siblings are removed at write time, so a cached route is covered exactly like a fresh one;
+- the files those tags named are deleted from `dist/assets`, because a build that claims "no client bundle" should not ship one anyway;
+- the stylesheet stays, the prerendered markup stays byte-for-byte, and the audit still runs and can still fail the build.
+
+The trade-off, stated plainly: every navigation is a full page load and there is no SPA transition. Islands need a client runtime, so a static build warns about any `<pre-island>` it finds rather than shipping placeholders that never mount. Leave `hydrate` at its default (`true`) if the site relies on islands or client-side routing.
 
 ## Environment Variables
 
