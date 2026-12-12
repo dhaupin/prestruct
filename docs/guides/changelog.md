@@ -13,7 +13,7 @@ Release history for prestruct. Commit history is the detailed source (`git log -
 
 Nothing unreleased yet - the next version's arc starts here.
 
-## 1.7.0 (staged for the v1.7.0 tag)
+## 1.7.0 (released from the v1.7.0 tag)
 
 - **Static build mode.** `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, ships the prerendered HTML with no client runtime: the entry `<script type="module">` and its `modulepreload` links are removed at write time (so a cached route is covered too), and the files they named are deleted from `dist/assets`. The stylesheet, the markup and the audit are unchanged. No SPA transition, and islands need the runtime - a static build warns about any `<pre-island>` it finds rather than shipping placeholders that never mount.
 - **The head anchor is comment-aware.** Every injector anchored at the first `</head>` in the document, so a `head.html` that spelled that tag out in a comment took the injection inside the comment and rendered the comment's tail as body text on every page. `scripts/head-anchor.js` finds the first tag that is not inside a comment, and `inject-brand`, `prerender` and `audit` all use it. Cherry-pickers must copy that file and its four call sites.
