@@ -6,3 +6,9 @@ gem "jekyll", "~> 4.4"
 gem "jekyll-redirect-from"
 gem "jekyll-sitemap"
 gem "kramdown-parser-gfm"
+
+# bigdecimal is a bundled gem since Ruby 3.4, and google-protobuf 4.37.0 moved it
+# from runtime to development deps while its Ruby runtime still requires it -
+# so the Jekyll build dies with "cannot load such file -- bigdecimal" through
+# sass-embedded -> google-protobuf on the lane's Ruby 3.4. Declare it here.
+gem "bigdecimal"
