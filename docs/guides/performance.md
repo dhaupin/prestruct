@@ -51,6 +51,10 @@ Vite handles asset optimization automatically:
 - Code splitting
 - Asset hashing for cache busting
 
+## Shipping no bundle at all
+
+The largest bundle win is the one that removes the bundle. For a site whose pages are content, `prestruct build --static` (or `hydrate: false` in `ssr.config.js`) ships the prerendered HTML with no client runtime: the entry script and its preloads are dropped and the orphaned files are deleted from `dist/assets`. What is left is the markup and the stylesheet. See [Config: static build](/prestruct/guides/config#static-build-hydrate-false) for the trade-off - no SPA transition, and islands need the runtime.
+
 ## Bundle analysis
 
 Analyze your bundle to find large dependencies:

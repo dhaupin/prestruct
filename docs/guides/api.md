@@ -312,7 +312,7 @@ export default {
 }
 ```
 
-See the [full config reference](/prestruct/guides/config) for every key, including `platform`, `deployId`, `deployIdFooter`, and `fetchRoutes()`.
+See the [full config reference](/prestruct/guides/config) for every key, including `platform`, `deployId`, `deployIdFooter`, `hydrate`, and `fetchRoutes()`.
 
 ---
 
