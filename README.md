@@ -56,11 +56,18 @@ Full reference (platform, islands, JSON-LD, `fetchRoutes()`, deployId footer, `P
 ```bash
 npx prestruct init      # scaffold template files, never clobber
 npx prestruct build     # validate -> vite build -> inject -> prerender
+npx prestruct build --static  # same pipeline, no client bundle (content sites)
 npx prestruct validate  # check ssr.config.js; exit 1 on bad config
 npx prestruct audit     # grade the baked dist/; exit 1 on FAIL rows
 npx prestruct indexnow  # submit the baked sitemap URLs (--dry-run is CI-safe)
 npx prestruct clean     # clear the prerender route cache
 ```
+
+### Static mode: no client bundle
+
+`prestruct build --static` (or `hydrate: false` in `ssr.config.js`) runs the same pipeline and ships the same prerendered HTML, minus the client runtime: no entry `<script type="module">`, no `modulepreload` links, and the files those tags named are deleted from `dist/assets`. The stylesheet stays.
+
+That is the right build for a site whose pages are content - docs, marketing, a landing page - where the bundle exists only to hydrate React and drive client-side routing. The trade-off is the same thing stated the other way: every navigation is a full page load, and there is no SPA transition. Islands need a client runtime, so a static build warns loudly about any `<pre-island>` it finds rather than shipping placeholders that will never mount. The audit still runs and can still fail the build.
 
 Incremental builds: `.prestruct/cache/` stores rendered HTML; unchanged routes are skipped on rebuild unless the shell changes. Fix a config mistake silently? Rebuild with a validation pass first (`npx prestruct validate` prints errors line-by-line).
 

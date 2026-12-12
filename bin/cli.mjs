@@ -58,12 +58,14 @@ prestruct -- build-time SEO prerender for Vite + React
 
   prestruct init [dir]     Scaffold the template into dir (default: cwd).
                            Existing files are never clobbered.
-  prestruct build [--force] [--clean]
+  prestruct build [--force] [--clean] [--static]
                            Full pipeline: validate -> vite build -> inject
                            meta -> prerender routes -> hooks.postBuild ->
                            audit (FAIL-class findings fail the build).
                            --force rerenders all routes; --clean clears the
-                           incremental cache first.
+                           incremental cache first; --static ships the
+                           prerendered HTML with no client bundle (same as
+                           'hydrate: false' in ssr.config.js).
   prestruct validate       Validate ssr.config.js (exit 1 on bad config).
   prestruct audit [--json] [--external] [--internal] [dist]
                            Verify the BAKED output (per-page head hygiene,
@@ -155,7 +157,7 @@ function checkFlags(command, args, knownFlags) {
 }
 
 const INIT_FLAGS   = []
-const BUILD_FLAGS  = ['--force', '-f', '--clean']
+const BUILD_FLAGS  = ['--force', '-f', '--clean', '--static']
 const AUDIT_FLAGS  = ['--json', '--external', '--internal']
 const INDEXNOW_FLAGS = ['--dry-run']
 const NO_FLAGS     = []
@@ -215,6 +217,11 @@ async function cmdBuild(args) {
     console.error('[prestruct] PRESTRUCT_STRICT=1 -- failing on config diagnostics')
     process.exit(1)
   }
+
+  // #166: static mode. The prerendered markup is complete without React, so
+  // the bundle is pure cost for a content site. Set on the config so the
+  // engine path (init's npm scripts) and the CLI behave identically.
+  if (args.includes('--static')) config.hydrate = false
 
   const run = (cmd) => {
     console.log(`[prestruct] $ ${cmd}`)

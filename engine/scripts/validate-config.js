@@ -47,6 +47,9 @@ export const KNOWN_CONFIG_KEYS = [
   'alternates', 'verification', 'feed', 'searchUrl', 'breadcrumb',
   'indexNow', 'hooks', 'runHooks', 'ogImageGeneration',
   'llms',
+  // #166: the static build mode. `hydrate: false` ships the prerendered
+  // HTML with no client runtime; `prestruct build --static` sets it.
+  'hydrate',
 ]
 
 // Retired keys: each entry names what owns the behavior now. A retired key is

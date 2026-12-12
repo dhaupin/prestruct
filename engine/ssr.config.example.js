@@ -19,6 +19,14 @@
  */
 
 export default {
+  // === Build mode ===
+  // hydrate: false ships the prerendered HTML with no client bundle: no entry
+  // script, no modulepreload links, and the orphaned files are removed from
+  // dist/assets (the stylesheet stays). Right for content sites; the trade-off
+  // is a full page load per navigation and no SPA transition. `prestruct build
+  // --static` sets this without touching the config.
+  // hydrate: true,
+
   // === Platform ===
   // platform: 'cloudflare',  // 'netlify' | 'vercel' | 'cloudflare' (default)
 

@@ -25,6 +25,7 @@ npx prestruct validate
 # Full pipeline: validate -> vite build -> inject-brand -> prerender ->
 # hooks.postBuild -> audit (a FAIL-class finding fails the build)
 # --force rerenders all routes; --clean clears the incremental cache first
+# --static ships no client bundle (same as `hydrate: false` in ssr.config.js)
 npx prestruct build
 
 # Clear the prerender cache for the current project (optional maintenance)
@@ -101,7 +102,7 @@ Config loading is fixed in every entry point: `ssr.config.js` from the explicit 
 
 Flag notes backed by the CLI dispatch (`bin/cli.mjs`):
 
-- `build` accepts `--force` (alias `-f`) and `--clean`.
+- `build` accepts `--force` (alias `-f`), `--clean`, and `--static`.
 - A route that fails to render fails the BUILD: exit 1 with `[prestruct] prerender failed for N/M route(s)`. Exit 0 on a broken deploy was the bug; there is no opt-out.
 - `validate` prints diagnostics only when something is wrong; a passing config prints one line (`ssr.config.js is valid (N routes)`).
 - `clean` clears `.prestruct/cache/routes.json` for the target workdir.

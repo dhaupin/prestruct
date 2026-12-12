@@ -16,7 +16,7 @@
 //
 // Network: `npm install <local tarball>` only; no registry lookups.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, rm } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, rm, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -80,6 +80,21 @@ try {
   const index = existsSync(join(distPath, 'index.html')) ? readFileSync(join(distPath, 'index.html'), 'utf8') : ''
   ok(index.includes('data-server-rendered'), 'prerendered HTML carries data-server-rendered')
   ok(index.includes('og:title'), 'shell carries injected OG tags')
+  ok(/<script[^>]*type="module"/.test(index), 'hydrate build ships the client entry')
+
+  // 7b) static build (#166): same pipeline, no client runtime. The prerendered
+  // HTML must survive intact, the entry script and its preloads must be gone,
+  // and no .js file may be left behind for a page that cannot load one.
+  const staticBuild = sh('npx prestruct build --static --force 2>&1', app)
+  const sIndex = existsSync(join(distPath, 'index.html')) ? readFileSync(join(distPath, 'index.html'), 'utf8') : ''
+  ok(staticBuild.status === 0, 'static build exits 0')
+  ok(!/<script[^>]*type="module"/.test(sIndex), 'static build ships no module script')
+  ok(!/modulepreload/.test(sIndex), 'static build ships no modulepreload')
+  ok(sIndex.includes('data-server-rendered'), 'static build keeps the prerendered HTML')
+  const jsLeft = existsSync(join(distPath, 'assets'))
+    ? readdirSync(join(distPath, 'assets')).filter(f => f.endsWith('.js'))
+    : []
+  ok(jsLeft.length === 0, `static build leaves no .js in dist/assets (found ${jsLeft.join(', ') || 'none'})`)
 
   // 8) failing build surfaces nonzero with diagnostics -- the release class:
   // the old prerender exited 0 with a broken deploy ("0/2 pages rendered").
