@@ -26,6 +26,17 @@ on:
       - 'docs/**'
       - '.github/workflows/docs.yml'
       - 'package-lock.json'
+  pull_request:
+    # Build-only on pull requests: the lane's deploy job is gated to main, so a
+    # PR run never publishes. This is what lets a dependency bump (the root lock
+    # feeds the freestruct run) be validated on its own PR rather than on
+    # staging, which is a fast-forward mirror of main and cannot carry unmerged
+    # work.
+    branches: [main, staging]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+      - 'package-lock.json'
   workflow_dispatch:
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages.
