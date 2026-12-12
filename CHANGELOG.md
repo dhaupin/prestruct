@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-12
+
+The static build mode. A prerendered page was still paying for a client bundle whose only job was to hydrate React and drive client-side routing - 466 KB on a real adopter - so `prestruct build --static` (or `hydrate: false`) now ships the same HTML with the entry script, its `modulepreload` links and the files they named removed, and nothing else changed. Two fixes ride with it, both found while testing the mode in both directions: `prestruct init` had been shipping a scaffold with no client entry at all, so every scaffolded site was static-only by accident and looked right while never responding, and the head injectors anchored at the first `</head>` in the document, which took a `head.html` that spelled the tag out in a comment and rendered the comment's tail as body text on every page. Cherry-pickers must act on the head anchor; the static mode is opt-in.
+
 ### Added: the static build mode (`--static` / `hydrate: false`)
 
 A content site pays for a client bundle it does not use: on a real adopter, a prerendered page shipped 466 KB of JavaScript (417 KB vendor + 49 KB app) whose only job was to hydrate React and drive client-side routing. `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, runs the same pipeline and ships the same prerendered HTML with no client runtime - no entry `<script type="module">`, no `modulepreload` links, and the files those tags named deleted from `dist/assets` (the stylesheet stays). The audit still runs and can still fail the build.
