@@ -4,6 +4,8 @@
 
 **Build-time SEO prerender for Vite + React.** Validate your `ssr.config.js`, build, inject meta, prerender every route to static HTML. No framework migration, no runtime SSR.
 
+Site: <https://prestruct.creadev.org>. Docs: <https://docs.creadev.org/prestruct>.
+
 Status: **1.7.0, the static build mode.** `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, ships the prerendered HTML with no client runtime - no entry `<script type="module">`, no `modulepreload` links, and the files they named deleted from `dist/assets` - while the audit still runs and can still fail the build. Two fixes ride with it, both found while testing the mode: `prestruct init` had been shipping a scaffold with no client entry at all, so every scaffolded site was static-only by accident and looked right while never responding, and the head injectors anchored at the first `</head>` in the document, which took a `head.html` that spelled the tag out in a comment and rendered the comment's tail as body text on every page. `package.json` is the single version source; this line and the side package.jsons are held to it by a test, so a release cannot leave one behind.
 
 ---
