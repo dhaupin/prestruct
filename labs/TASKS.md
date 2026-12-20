@@ -1428,3 +1428,10 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 
 - `AGENTS.md` carries the Agent time policy (railyard#125) near the top, before the scope boundaries. Prose policy, not a battery check.
 - Gates: `npm run gate` green.
+
+### 2026-12-20 - session: the site identity is one file
+
+- **`site.config.js` + `site-identity@1.0.0` (exact) + `tests/site-identity.test.mjs`.** The leg holds the declaration to the published contract, then holds the two hand-kept files the site is actually built from: `example/ssr.config.js` (what the engine reads - name, url, tagline, author) and `docs/_config.yml` (what the docs lane serves - title, and `url` + `baseurl` resolving to the declared mount).
+- **`js-yaml@5.5.0` became an explicit devDependency.** It was already in the tree transitively; the leg needs it to read the docs config, and a test that leans on hoisting breaks the day the tree changes.
+- **The docs description is excluded on purpose** - it describes the docs pages, not the site.
+- Receipts: `npx vitest run tests/site-identity.test.mjs` 3 passed.

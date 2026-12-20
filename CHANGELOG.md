@@ -8,6 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+### Added (2026-12-20): the site identity is one file, and the battery refuses drift
+
+- **`site.config.js` is the declaration; `site-identity` (exact devDependency) is the contract.** The site's name, url, description, author, repo and docs mount live in one place instead of being restated in `example/ssr.config.js` and `docs/_config.yml`.
+- **`tests/site-identity.test.mjs` is the drift leg.** It holds the declaration to the published contract, then holds the engine's config (`siteName`, `siteUrl`, `tagline`, `author`) and the docs lane's `_config.yml` (`title`, and `url` + `baseurl` resolving to the declared mount) to it. Both files are hand-kept; nothing in the battery compared them before.
+- **`js-yaml` is an explicit devDependency** because the leg reads the docs config; it was already in the tree transitively and a test should not lean on hoisting.
+- **The docs meta description is deliberately not compared** - `_config.yml`'s describes the docs pages, the identity's describes the site.
+
 ## [1.7.0] - 2026-12-12
 
 The static build mode. A prerendered page was still paying for a client bundle whose only job was to hydrate React and drive client-side routing - 466 KB on a real adopter - so `prestruct build --static` (or `hydrate: false`) now ships the same HTML with the entry script, its `modulepreload` links and the files they named removed, and nothing else changed. Two fixes ride with it, both found while testing the mode in both directions: `prestruct init` had been shipping a scaffold with no client entry at all, so every scaffolded site was static-only by accident and looked right while never responding, and the head injectors anchored at the first `</head>` in the document, which took a `head.html` that spelled the tag out in a comment and rendered the comment's tail as body text on every page. Cherry-pickers must act on the head anchor; the static mode is opt-in.
