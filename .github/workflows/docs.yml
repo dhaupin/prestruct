@@ -54,7 +54,7 @@ jobs:
   docs:
     # Pinned to a freestruct SHA (the lane's own "every install is pinned"
     # doctrine; main is the only ref that carries the lane today).
-    uses: dhaupin/freestruct/.github/workflows/docs-lane.yml@733c0fede5cf4aaf3ba7d75629ff3b1ee6ab82a9 # main
+    uses: dhaupin/freestruct/.github/workflows/docs-lane.yml@b8abfbdc2c2128b8718227cc11fdf82622651b4b # main
     with:
       # The lane defaults to freestruct's in-repo layout (`node bin/freestruct.mjs`).
       # prestruct consumes freestruct as an npm devDep, so point at the install.
