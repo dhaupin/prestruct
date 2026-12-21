@@ -30,6 +30,7 @@ Prose on these pages flows - paragraphs keep their natural length, and nothing i
 | [Announcing prestruct v1.8.0](/prestruct/discussions/announcing-v1.8.0/) | 1.8.0 | 2026-12-21 on npm |
 | [Announcing prestruct v1.7.0](/prestruct/discussions/announcing-v1.7.0/) | 1.7.0 | 2026-12-12 on npm |
 | [Announcing prestruct v1.6.0](/prestruct/discussions/announcing-v1.6.0/) | 1.6.0 | 2026-12-02 on npm |
+| [Announcing prestruct v1.5.0](/prestruct/discussions/announcing-v1.5.0/) | 1.5.0 | 2026-11-13 on npm - the ceiling proof: React 19 and Vite 8 graded |
 | [Announcing prestruct v1.5.1](/prestruct/discussions/announcing-v1.5.1/) | 1.5.1 | 2026-11-13 on npm |
 | [Announcing prestruct v0.9.0](/prestruct/discussions/announcing-v0.9.0/) | 0.9.0 | 2026-10-21 on npm - the manual bootstrap release |
 | [Announcing prestruct v1.0.0](/prestruct/discussions/announcing-v1.0.0/) | 1.0.0 | 2026-10-21 on npm - the first stable release |
