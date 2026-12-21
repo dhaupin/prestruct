@@ -6,7 +6,7 @@
 
 Site: <https://prestruct.creadev.org>. Docs: <https://docs.creadev.org/prestruct>.
 
-Status: **1.7.0, the static build mode.** `prestruct build --static`, or `hydrate: false` in `ssr.config.js`, ships the prerendered HTML with no client runtime - no entry `<script type="module">`, no `modulepreload` links, and the files they named deleted from `dist/assets` - while the audit still runs and can still fail the build. Two fixes ride with it, both found while testing the mode: `prestruct init` had been shipping a scaffold with no client entry at all, so every scaffolded site was static-only by accident and looked right while never responding, and the head injectors anchored at the first `</head>` in the document, which took a `head.html` that spelled the tag out in a comment and rendered the comment's tail as body text on every page. `package.json` is the single version source; this line and the side package.jsons are held to it by a test, so a release cannot leave one behind.
+Status: **1.8.0, one identity and a door to the suite.** `site.config.js` is the declaration and `site-identity` (exact devDependency) is the contract: `tests/site-identity.test.mjs` holds the engine's config and the docs lane's `_config.yml` to it, so the three surfaces refuse the same shapes in the same words. The docs header gained the family's suite launcher - a `<details>` disclosure fed by the roster's `apps` list - so a reader landing on the docs has a path to the sibling products. `package.json` is the single version source; this line and the side package.jsons are held to it by a test, so a release cannot leave one behind.
 
 ---
 
