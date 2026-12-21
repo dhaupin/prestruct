@@ -1443,3 +1443,10 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 - **Two affordances a `<details>` does not give away.** Escape and click-outside close the pane; both listeners sit beside the existing search-modal keydown handler.
 - Receipts: `npm run lint:docs` all gates clean (frontmatter, links, nav, style, truthfulness, language, jekyll); `npx vitest run` 485 passed; `npm run lint:pins` / `lint:prestruct-pins` / `lint:claims` PASS; `init` lint 0 errors. The docs build itself is CI's (`docs.yml`) - no Ruby in this sandbox.
 
+## 2026-12-21 - the 1.8.0 cut (identity contract + suite launcher)
+
+- **1.7.0 -> 1.8.0, minor.** The two changes that sat in `[Unreleased]` ship together: `site.config.js` held to `site-identity` (exact devDependency) by `tests/site-identity.test.mjs`, and the docs header's suite launcher (#182).
+- **Every version surface moved in one commit** (the census legs hold them): `package.json`, `init/package.json`, `init/VERSION`, `example/package.json`, both lockfiles, the README status line (which now says what 1.8.0 is), and the dated `[1.8.0]` heading.
+- Receipts: vitest 27 files / 485 tests pass; `lint:docs` all gates clean.
+- **No tag.** The cut is prepared; the tag and the npm publish are the maintainer's call.
+
