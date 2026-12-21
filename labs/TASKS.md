@@ -1450,3 +1450,9 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 - Receipts: vitest 27 files / 485 tests pass; `lint:docs` all gates clean.
 - **No tag.** The cut is prepared; the tag and the npm publish are the maintainer's call.
 
+## 2026-12-21 - `site-identity` 1.0.1, the origin rule lands upstream
+
+- The contract package now refuses a `url` or `docs.host` carrying credentials, a query, a fragment or a path (`dhaupin/site-identity#3`, released 1.0.1). prestruct's pin moves with it; `tests/site-identity.test.mjs` proves the declaration, the engine config and the docs lane's `_config.yml` still agree under the stricter rule.
+- **No engine change, and that is the honest answer**: prestruct reads the identity through the derived `ssr.config.js`, never at runtime, so there is nothing here to validate at load. The contract is held by the test, which is where a build-time tool's identity check belongs.
+- Receipts: vitest 27 files / 485 tests; `lint:docs` all gates clean.
+

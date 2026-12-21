@@ -68,7 +68,7 @@
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
     "react-router-dom-v7": "npm:react-router-dom@^7.18.5",
-    "site-identity": "1.0.0",
+    "site-identity": "1.0.1",
     "vite": "^8.3.7",
     "vitest": "^5.0.5"
   },

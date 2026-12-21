@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [1.8.0] - 2026-12-21
 
+### Changed (2026-12-21): `site-identity` 1.0.1 - the identity's origin rule
+
+The contract package now refuses a `url` or `docs.host` that carries credentials, a query, a fragment or a path, so the shape `site.config.js` is held to is the shape every engine in the family reads. The pin moves `1.0.0` -> `1.0.1`; `tests/site-identity.test.mjs` proves the declaration, the engine config and the docs lane's `_config.yml` still agree under it. No engine change: prestruct reads the identity through the derived `ssr.config.js`, not at runtime.
+
 ### Added (2026-12-20): the suite launcher in the docs header (#182)
 
 The docs were a dead end: a reader who landed on them had no path to the sibling products, and the family's crosslink mesh only works where every site carries the same list from the same source. The header now carries the launcher the other family sites carry - a 3x3 grid button, left of the search trigger, that opens the suite's product list.
