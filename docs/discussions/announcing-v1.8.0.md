@@ -5,7 +5,7 @@ layout: default
 title: "Announcing prestruct v1.8.0"
 description: "prestruct v1.8.0 puts the site identity under a contract: one declaration, held to site-identity across the engine config and the docs lane, plus the family's suite launcher in the docs header."
 comments: false
-nav_order: 29
+nav_order: 30
 ---
 # prestruct v1.8.0
 

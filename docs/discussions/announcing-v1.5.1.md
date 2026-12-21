@@ -5,7 +5,7 @@ layout: default
 title: "Announcing prestruct v1.5.1"
 description: "prestruct v1.5.1 - a distribution fix: the prestruct-proxy crashtest pack now rides the published tarball, so an exact pin actually delivers it."
 comments: false
-nav_order: 26
+nav_order: 27
 ---
 # prestruct v1.5.1
 

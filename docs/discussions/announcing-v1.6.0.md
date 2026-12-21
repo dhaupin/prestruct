@@ -5,7 +5,7 @@ layout: default
 title: "Announcing prestruct v1.6.0"
 description: "prestruct v1.6.0 - the correctness round: two formerly-buildable configs now fail validation, and the audit grades across pages."
 comments: false
-nav_order: 27
+nav_order: 28
 ---
 # prestruct v1.6.0
 

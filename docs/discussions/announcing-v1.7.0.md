@@ -5,7 +5,7 @@ layout: default
 title: "Announcing prestruct v1.7.0"
 description: "prestruct v1.7.0 adds the static build mode, which ships the prerendered HTML with no client runtime - and fixes the scaffold that never had a client entry and the head anchor that a comment could capture."
 comments: false
-nav_order: 28
+nav_order: 29
 ---
 # prestruct v1.7.0
 
