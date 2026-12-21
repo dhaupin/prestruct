@@ -1435,3 +1435,11 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 - **`js-yaml@5.5.0` became an explicit devDependency.** It was already in the tree transitively; the leg needs it to read the docs config, and a test that leans on hoisting breaks the day the tree changes.
 - **The docs description is excluded on purpose** - it describes the docs pages, not the site.
 - Receipts: `npx vitest run tests/site-identity.test.mjs` 3 passed.
+
+### 2026-12-20 - session: the suite launcher in the header (#182)
+
+- **Copied, not invented.** `docs/_includes/apps-menu.html` is coreforge's include verbatim (`<details>` disclosure, no JS to open); the payload is the family roster's `apps` list, transcribed into `docs/_config.yml` with the manifest checksum in the comment so the next reader re-renders instead of typing.
+- **The CSS had to bend to this theme.** The shell's include CSS rides `--space-*` / `--radius-*`; this theme has only the colour tokens. Adding a spacing scale for one component would be a second palette, so colours are tokens and the rhythm is the layout's own literal idiom (8px/10px, 6px radius) - the same choice the surrounding header already makes.
+- **Two affordances a `<details>` does not give away.** Escape and click-outside close the pane; both listeners sit beside the existing search-modal keydown handler.
+- Receipts: `npm run lint:docs` all gates clean (frontmatter, links, nav, style, truthfulness, language, jekyll); `npx vitest run` 485 passed; `npm run lint:pins` / `lint:prestruct-pins` / `lint:claims` PASS; `init` lint 0 errors. The docs build itself is CI's (`docs.yml`) - no Ruby in this sandbox.
+
