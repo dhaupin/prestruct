@@ -8,6 +8,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/) - sections head `## [ver
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-21
+
+### Changed (2026-12-21): `site-identity` 1.0.1 - the identity's origin rule
+
+The contract package now refuses a `url` or `docs.host` that carries credentials, a query, a fragment or a path, so the shape `site.config.js` is held to is the shape every engine in the family reads. The pin moves `1.0.0` -> `1.0.1`; `tests/site-identity.test.mjs` proves the declaration, the engine config and the docs lane's `_config.yml` still agree under it. No engine change: prestruct reads the identity through the derived `ssr.config.js`, not at runtime.
+
+### Added (2026-12-20): the suite launcher in the docs header (#182)
+
+The docs were a dead end: a reader who landed on them had no path to the sibling products, and the family's crosslink mesh only works where every site carries the same list from the same source. The header now carries the launcher the other family sites carry - a 3x3 grid button, left of the search trigger, that opens the suite's product list.
+
+- **`docs/_includes/apps-menu.html`** is the coreforge include verbatim: a native `<details>` disclosure, so it opens with Enter/Space and no JavaScript, and survives a static build.
+- **`docs/_config.yml` gains `apps:`** - 21 entries transcribed from the family roster (railyard `packs/public/family/members/*.json`, rendered by `govstruct render apps`, manifest `sha256:3efaa43f...`), with a comment saying re-render rather than hand-type. An empty list renders nothing.
+- **`docs/assets/apps-menu.css`** rides the theme tokens for every colour (`--surface`, `--line`, `--ink`, `--ink-soft`, `--accent`, `--raised`). Spacing and radii follow this layout's own idiom: the shell's `--space-*` / `--radius-*` scale is not in this theme, and adding it for one component would be a second palette.
+- **Escape and click-outside close it.** A `<details>` gives away neither, and the two listeners live with the existing search-modal keydown handler.
+- Cherry-pickers must act: the layout renders the include as the first child of `.header-right`, so a fork of `default.html` needs that line and the four scoping rules that make the toggle read as a header button.
+
+### Added (2026-12-20): the site identity is one file, and the battery refuses drift
+
+- **`site.config.js` is the declaration; `site-identity` (exact devDependency) is the contract.** The site's name, url, description, author, repo and docs mount live in one place instead of being restated in `example/ssr.config.js` and `docs/_config.yml`.
+- **`tests/site-identity.test.mjs` is the drift leg.** It holds the declaration to the published contract, then holds the engine's config (`siteName`, `siteUrl`, `tagline`, `author`) and the docs lane's `_config.yml` (`title`, and `url` + `baseurl` resolving to the declared mount) to it. Both files are hand-kept; nothing in the battery compared them before.
+- **`js-yaml` is an explicit devDependency** because the leg reads the docs config; it was already in the tree transitively and a test should not lean on hoisting.
+- **The docs meta description is deliberately not compared** - `_config.yml`'s describes the docs pages, the identity's describes the site.
+
 ## [1.7.0] - 2026-12-12
 
 The static build mode. A prerendered page was still paying for a client bundle whose only job was to hydrate React and drive client-side routing - 466 KB on a real adopter - so `prestruct build --static` (or `hydrate: false`) now ships the same HTML with the entry script, its `modulepreload` links and the files they named removed, and nothing else changed. Two fixes ride with it, both found while testing the mode in both directions: `prestruct init` had been shipping a scaffold with no client entry at all, so every scaffolded site was static-only by accident and looked right while never responding, and the head injectors anchored at the first `</head>` in the document, which took a `head.html` that spelled the tag out in a comment and rendered the comment's tail as body text on every page. Cherry-pickers must act on the head anchor; the static mode is opt-in.

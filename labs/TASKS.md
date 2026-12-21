@@ -1428,3 +1428,31 @@ Owner called the bump. 1.5.1 -> 1.6.0, minor, on staging; no tag cut.
 
 - `AGENTS.md` carries the Agent time policy (railyard#125) near the top, before the scope boundaries. Prose policy, not a battery check.
 - Gates: `npm run gate` green.
+
+### 2026-12-20 - session: the site identity is one file
+
+- **`site.config.js` + `site-identity@1.0.0` (exact) + `tests/site-identity.test.mjs`.** The leg holds the declaration to the published contract, then holds the two hand-kept files the site is actually built from: `example/ssr.config.js` (what the engine reads - name, url, tagline, author) and `docs/_config.yml` (what the docs lane serves - title, and `url` + `baseurl` resolving to the declared mount).
+- **`js-yaml@5.5.0` became an explicit devDependency.** It was already in the tree transitively; the leg needs it to read the docs config, and a test that leans on hoisting breaks the day the tree changes.
+- **The docs description is excluded on purpose** - it describes the docs pages, not the site.
+- Receipts: `npx vitest run tests/site-identity.test.mjs` 3 passed.
+
+### 2026-12-20 - session: the suite launcher in the header (#182)
+
+- **Copied, not invented.** `docs/_includes/apps-menu.html` is coreforge's include verbatim (`<details>` disclosure, no JS to open); the payload is the family roster's `apps` list, transcribed into `docs/_config.yml` with the manifest checksum in the comment so the next reader re-renders instead of typing.
+- **The CSS had to bend to this theme.** The shell's include CSS rides `--space-*` / `--radius-*`; this theme has only the colour tokens. Adding a spacing scale for one component would be a second palette, so colours are tokens and the rhythm is the layout's own literal idiom (8px/10px, 6px radius) - the same choice the surrounding header already makes.
+- **Two affordances a `<details>` does not give away.** Escape and click-outside close the pane; both listeners sit beside the existing search-modal keydown handler.
+- Receipts: `npm run lint:docs` all gates clean (frontmatter, links, nav, style, truthfulness, language, jekyll); `npx vitest run` 485 passed; `npm run lint:pins` / `lint:prestruct-pins` / `lint:claims` PASS; `init` lint 0 errors. The docs build itself is CI's (`docs.yml`) - no Ruby in this sandbox.
+
+## 2026-12-21 - the 1.8.0 cut (identity contract + suite launcher)
+
+- **1.7.0 -> 1.8.0, minor.** The two changes that sat in `[Unreleased]` ship together: `site.config.js` held to `site-identity` (exact devDependency) by `tests/site-identity.test.mjs`, and the docs header's suite launcher (#182).
+- **Every version surface moved in one commit** (the census legs hold them): `package.json`, `init/package.json`, `init/VERSION`, `example/package.json`, both lockfiles, the README status line (which now says what 1.8.0 is), and the dated `[1.8.0]` heading.
+- Receipts: vitest 27 files / 485 tests pass; `lint:docs` all gates clean.
+- **No tag.** The cut is prepared; the tag and the npm publish are the maintainer's call.
+
+## 2026-12-21 - `site-identity` 1.0.1, the origin rule lands upstream
+
+- The contract package now refuses a `url` or `docs.host` carrying credentials, a query, a fragment or a path (`dhaupin/site-identity#3`, released 1.0.1). prestruct's pin moves with it; `tests/site-identity.test.mjs` proves the declaration, the engine config and the docs lane's `_config.yml` still agree under the stricter rule.
+- **No engine change, and that is the honest answer**: prestruct reads the identity through the derived `ssr.config.js`, never at runtime, so there is nothing here to validate at load. The contract is held by the test, which is where a build-time tool's identity check belongs.
+- Receipts: vitest 27 files / 485 tests; `lint:docs` all gates clean.
+
